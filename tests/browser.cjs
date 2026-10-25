@@ -36,6 +36,83 @@ let failures=0;
       catch(error){failures++;console.error('FAIL '+name+': '+error.message);}
       finally{await page.close();}
     }
+    await check('password visibility includes dynamically created gallery passwords',async page=>{
+      async function toggle(id) {
+        const input=page.locator('#'+id);await input.fill('visibility-test');
+        const button=page.locator(`button[aria-controls="${id}"]`);
+        await button.click();assert.equal(await input.getAttribute('type'),'text');
+        assert.equal(await input.inputValue(),'visibility-test');
+        await button.click();assert.equal(await input.getAttribute('type'),'password');
+      }
+      await page.goto('https://studio.test/gallery.html?id=client-one');await toggle('galleryPass');
+      await page.goto('https://studio.test/admin.html');await toggle('gateToken');
+      await page.locator('#gateToken').fill('admin-secret');await page.locator('#loginBtn').click();
+      await page.getByRole('button',{name:'Client Galleries',exact:true}).click();
+      await page.locator('#newGalleryBtn').click();await toggle('galPassword');
+    });
+    await check('client viewer supports keyboard, swipe, wraparound and focus restoration',async page=>{
+      await page.setViewportSize({width:390,height:844});
+      await page.route('https://script.google.com/**',async route=>{
+        const result=backend.post(route.request().postDataJSON());
+        if(result.images) result.images=[1,2,3].map(n=>({file_id:String(n),filename:`photo-${n}.jpg`,url:`https://preview.test/${n}`}));
+        await route.fulfill({contentType:'application/json',body:JSON.stringify(result)});
+      });
+      await page.goto('https://studio.test/gallery.html?id=client-one');
+      await page.locator('#galleryPass').fill('a-strong-password');await page.locator('#unlockBtn').click();
+      const tile=page.locator('.gallery-item').first();await tile.focus();await page.keyboard.press('Enter');
+      const img=page.locator('#lightboxImg');assert.equal(await img.getAttribute('alt'),'photo-1.jpg');
+      await page.keyboard.press('ArrowRight');assert.equal(await img.getAttribute('alt'),'photo-2.jpg');
+      await page.getByRole('button',{name:'Next photo',exact:true}).click();assert.equal(await img.getAttribute('alt'),'photo-3.jpg');
+      await img.dispatchEvent('touchstart',{touches:[{identifier:1,clientX:300,clientY:300}]});
+      await img.dispatchEvent('touchend',{changedTouches:[{identifier:1,clientX:70,clientY:310}]});
+      assert.equal(await img.getAttribute('alt'),'photo-1.jpg');
+      await page.keyboard.press('ArrowLeft');assert.equal(await img.getAttribute('alt'),'photo-3.jpg');
+      await img.click({force:true});assert(await page.locator('#lightbox').isVisible());
+      await page.keyboard.press('Escape');assert(await page.locator('#lightbox').isHidden());
+      assert(await tile.evaluate(node=>node===document.activeElement));
+    });
+    await check('homepage photo carousel arrows are visible and navigate',async page=>{
+      await page.goto('https://studio.test/index.html');
+      const photo=page.locator('#portfolioPhoto');const first=await photo.getAttribute('src');
+      assert(await page.locator('#portfolioPrev').isVisible());assert(await page.locator('#portfolioNext').isVisible());
+      await page.locator('#portfolioNext').click();
+      await page.waitForFunction(original=>document.getElementById('portfolioPhoto').getAttribute('src')!==original,first);
+      await page.locator('#portfolioPrev').click();
+      await page.waitForFunction(original=>document.getElementById('portfolioPhoto').getAttribute('src')===original,first);
+    });
+    for (const kind of ['gallery','portfolio']) for (const width of [1280,390]) {
+      await check(`${kind} has visible clickable side arrows at ${width}px`,async page=>{
+        const height=900;await page.setViewportSize({width,height});
+        if(kind==='gallery') {
+          await page.route('https://script.google.com/**',async route=>{
+            const result=backend.post(route.request().postDataJSON());
+            if(result.images) result.images=[1,2,3].map(n=>({file_id:String(n),filename:`Photo ${n}`,url:`https://studio.test/images/Diana1%20(2).jpeg?photo=${n}`}));
+            await route.fulfill({contentType:'application/json',body:JSON.stringify(result)});
+          });
+          await page.goto('https://studio.test/gallery.html?id=client-one');
+          await page.locator('#galleryPass').fill('a-strong-password');await page.locator('#unlockBtn').click();
+          await page.locator('.gallery-item').first().click();
+        } else {
+          await page.goto('https://studio.test/portfolio.html');
+          await page.locator('.portfolio-folder-card').first().click();
+          await page.locator('#dynamicPortfolioGrid .portfolio-item').first().click();
+        }
+        const prev=page.getByRole('button',{name:'Previous photo',exact:true});
+        const next=page.getByRole('button',{name:'Next photo',exact:true});
+        for(const button of [prev,next]) {
+          assert(await button.isVisible());assert(await button.isEnabled());
+          const b=await button.boundingBox();assert(b.width>=44 && b.height>=44);
+          assert(b.x>=0 && b.x+b.width<=width && b.y>=0 && b.y+b.height<=height);
+          assert(Math.abs(b.y+b.height/2-height/2)<2,'arrows must sit beside the photo');
+          assert(await button.evaluate(node=>{const b=node.getBoundingClientRect();return node===document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);}), 'arrow must not be covered');
+        }
+        assert((await prev.boundingBox()).x<width/4);assert((await next.boundingBox()).x>width*3/4);
+        const photo=page.locator(kind==='gallery'?'#lightboxImg':'#lightboxImage');
+        const first=await photo.getAttribute('src');await next.click();assert.notEqual(await photo.getAttribute('src'),first);
+        await prev.click();assert.equal(await photo.getAttribute('src'),first);
+        if(process.env.UI_SCREENSHOT_DIR) await page.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,`viewer-${kind}-${width}.png`)});
+      });
+    }
     for(const name of fs.readdirSync(root).filter(n=>n.endsWith('.html'))) {
       await check('page load '+name,async page=>{
         await page.goto('https://studio.test/'+name);await page.waitForLoadState('load');

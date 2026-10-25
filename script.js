@@ -346,7 +346,7 @@ document.addEventListener('DOMContentLoaded', () => {
         imageGrid.innerHTML = '<p>No images in this collection.</p>';
         return;
       }
-      images.forEach(img => {
+      images.forEach((img, index) => {
         const item = document.createElement('a');
         item.href = '#';
         item.className = 'portfolio-item';
@@ -356,7 +356,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // Add click handler to open lightbox
         item.addEventListener('click', (e) => {
           e.preventDefault();
-          openLightbox(img.photo_url, img.caption || categoryName);
+          openLightbox(images.map(photo => ({url: photo.photo_url, caption: photo.caption || categoryName})), index);
         });
         
         imageGrid.appendChild(item);
@@ -508,37 +508,9 @@ document.addEventListener('DOMContentLoaded', () => {
    LIGHTBOX FUNCTIONS (Global - outside DOMContentLoaded)
    ════════════════════════════════════════════════════════════════════════════ */
 
-function openLightbox(imageUrl, caption) {
-  const lightbox = document.getElementById('imageLightbox');
-  const lightboxImage = document.getElementById('lightboxImage');
-  const lightboxCaption = document.getElementById('lightboxCaption');
-  
-  if (lightbox && lightboxImage) {
-    lightboxImage.src = imageUrl;
-    lightboxCaption.textContent = caption;
-    lightbox.style.display = 'flex';
-    document.body.style.overflow = 'hidden';
-    
-    // Close lightbox on Escape key
-    document.addEventListener('keydown', handleLightboxKeydown);
-  }
+let portfolioViewer;
+function openLightbox(photos, index) {
+  portfolioViewer ||= SiteUI.photoViewer(document.getElementById('imageLightbox'), document.getElementById('lightboxImage'), document.getElementById('lightboxCaption'));
+  portfolioViewer.open(photos, index);
 }
-
-function closeLightbox() {
-  const lightbox = document.getElementById('imageLightbox');
-  if (lightbox) {
-    lightbox.style.display = 'none';
-    document.body.style.overflow = '';
-    document.removeEventListener('keydown', handleLightboxKeydown);
-  }
-}
-
-function handleLightboxKeydown(e) {
-  if (e.key === 'Escape') {
-    closeLightbox();
-  }
-
-
-
-  
-}
+function closeLightbox() { portfolioViewer?.close(); }

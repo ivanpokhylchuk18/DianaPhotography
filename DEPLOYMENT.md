@@ -2,6 +2,16 @@
 
 Changes are saved locally; nothing has been published to your website or Google account.
 
+## October 25: password visibility and photo navigation
+
+Arrow visibility follow-up: public `gallery.html` and `portfolio.html` were checked and still lacked the `ui-controls` includes. Local changes cannot appear on the public site until published. Publish all six files below, including both new assets (currently untracked in Git). Arrow controls now sit at the left and right edges of both photo viewers with solid backgrounds, visible borders, 64px desktop targets and 48px phone targets. Asset URLs have been versioned again. Desktop and mobile browser checks verify arrows are inside the viewport, unobstructed, and change photos when clicked. The homepage's existing photo-carousel arrows are also covered.
+
+Publish `admin.html`, `gallery.html`, `portfolio.html`, `script.js`, and the new `ui-controls.js` and `ui-controls.css` together. No Apps Script changes are required.
+
+All three password-entry fields now have Show/Hide buttons, including the dynamically created client-gallery password field, which starts masked. Client galleries and public portfolio collections support left/right swipes, previous/next buttons, keyboard arrows, an image counter, wraparound, Escape to close, and focus restoration. A single-photo collection disables navigation. Swipes preserve vertical gestures and pinch zoom.
+
+Validation: 47 regression checks and 30 Chromium browser checks, including dynamic password controls and phone-sized viewer navigation with synthetic touch events. Physical-device swipe behavior has not been tested.
+
 ## Latest: parallel large-photo downloads
 
 Publish `gallery.html` and `gallery-download.js` together; this speed improvement requires no Apps Script changes. The helper URL has a new cache version. Existing split-ZIP delivery, five-attempt retries, save confirmation and part-resume behavior are retained.

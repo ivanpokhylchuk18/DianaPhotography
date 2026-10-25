@@ -60,6 +60,8 @@
   </style>
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow">
+  <link rel="stylesheet" href="ui-controls.css?v=20261025-side-arrows">
+  <script src="ui-controls.js?v=20261025-side-arrows" defer></script>
 </head>
 <body>
 
@@ -94,7 +96,7 @@
 </div>
 
 <!-- Lightbox Modal Viewer -->
-<div class="lightbox" id="lightbox" onclick="closeLightbox()">
+<div class="lightbox" id="lightbox">
   <button class="lightbox-close" onclick="closeLightbox()">&times;</button>
   <img class="lightbox-img" id="lightboxImg" src="" alt="Full size print review asset">
 </div>
@@ -190,10 +192,14 @@
     const status = document.getElementById('photoLoadStatus');
     const retry = document.getElementById('retryPhotosBtn');
     const records = [];
-    images.forEach(imgObj => {
+    images.forEach((imgObj, index) => {
       const item = document.createElement("div");
       item.className = "gallery-item";
-      item.onclick = () => openLightbox(imgObj.url);
+      item.tabIndex = 0;
+      item.setAttribute("role", "button");
+      item.setAttribute("aria-label", `View ${imgObj.filename || "photo"}`);
+      item.onclick = () => openLightbox(index);
+      item.onkeydown = event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openLightbox(index); } };
 
       const img = document.createElement("img");
 
@@ -332,18 +338,13 @@
     msgDiv.textContent = text;
   }
 
-  function openLightbox(url) {
-    const lb = document.getElementById("lightbox");
-    const lbImg = document.getElementById("lightboxImg");
-    lbImg.src = url;
-    lb.classList.add("active");
-    document.body.style.overflow = "hidden";
+  let galleryViewer;
+  function openLightbox(index) {
+    galleryViewer ||= SiteUI.photoViewer(document.getElementById('lightbox'), document.getElementById('lightboxImg'));
+    galleryViewer.open(galleryImages.map(photo => ({url: photo.url, caption: photo.filename})), index);
   }
+  function closeLightbox() { galleryViewer?.close(); }
 
-  function closeLightbox() {
-    document.getElementById("lightbox").classList.remove("active");
-    document.body.style.overflow = "";
-  }
 </script>
 </body>
 </html>

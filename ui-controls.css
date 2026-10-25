@@ -1,0 +1,17 @@
+.password-field { position: relative; margin-bottom: 20px; }
+.password-field input { padding-right: 78px; margin-bottom: 0; }
+.password-field .password-toggle { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: auto; min-width: 64px; min-height: 44px; padding: 8px; margin: 0; background: transparent; color: #57452e; font-size: 12px; letter-spacing: 0; text-transform: none; border: 0; cursor: pointer; }
+.password-toggle:focus-visible, .photo-navigation button:focus-visible { outline: 2px solid #b8976a; outline-offset: 2px; }
+.photo-navigation { position: absolute; inset: 0; z-index: 2010; pointer-events: none; color: #fff; }
+.photo-navigation button { position: absolute; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 64px; height: 64px; margin: 0; padding: 0 0 5px; border: 2px solid rgba(255,255,255,.85); border-radius: 50%; background: #242424; color: #fff; font: 48px/1 Arial, sans-serif; letter-spacing: 0; cursor: pointer; pointer-events: auto; box-shadow: 0 2px 16px #0008; opacity: 1; }
+.photo-navigation .photo-previous { left: max(24px, env(safe-area-inset-left)); }
+.photo-navigation .photo-next { right: max(24px, env(safe-area-inset-right)); }
+.photo-navigation button:hover { background: #57452e; }
+.photo-navigation button:disabled { opacity: .5; cursor: default; }
+.photo-count { position: absolute; bottom: max(18px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); padding: 8px 18px; border-radius: 24px; background: #242424; color: #fff; font: 15px/1.5 Arial, sans-serif; white-space: nowrap; }
+@media (max-width: 600px) {
+  .photo-navigation button { width: 48px; height: 48px; font-size: 36px; }
+  .photo-navigation .photo-previous { left: max(8px, env(safe-area-inset-left)); }
+  .photo-navigation .photo-next { right: max(8px, env(safe-area-inset-right)); }
+}
+#lightboxImg, #lightboxImage { touch-action: pan-y pinch-zoom; user-select: none; max-height: 70vh; }
