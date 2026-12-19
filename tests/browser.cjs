@@ -1,5 +1,5 @@
-// Real Chromium DOM tests; all network calls are intercepted. No live data or emails.
-const { chromium } = require('playwright');
+// Browser DOM tests; all network calls are intercepted. No live data or emails.
+const { chromium, webkit } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -13,11 +13,14 @@ const photo=Buffer.from([255,216,255,224,0,1,2,3]);
 backend.admin({action:'admin_add_gallery_image',gallery_id:'client-one',file_name:'test.jpg',file_data:photo.toString('base64')});
 let failures=0;
 (async()=>{
-  const browser=await chromium.launch({headless:true, ...(process.env.BROWSER_EXECUTABLE ? {executablePath:process.env.BROWSER_EXECUTABLE} : {})});
+  const engine = process.env.TEST_ENGINE==='webkit' ? webkit : chromium;
+  const browser=await engine.launch({headless:true, ...(engine===chromium && process.env.BROWSER_EXECUTABLE ? {executablePath:process.env.BROWSER_EXECUTABLE} : {})});
   try {
     const context=await browser.newContext({viewport:{width:1280,height:900},reducedMotion:'reduce'});
-    await context.route('**/*', async route=>{
+    context.setDefaultTimeout(10000);
+    await context.route(/^https?:/, async route=>{
       const url=new URL(route.request().url());
+      if(url.hostname==='preview.test') return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAADElEQVR4nGNgGB4AAADIAAGtQHYiAAAAAElFTkSuQmCC','base64')});
       if(url.hostname==='script.google.com') {
         const result=route.request().method()==='POST' ? backend.post(route.request().postDataJSON()) : backend.get(Object.fromEntries(url.searchParams));
         return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(result)});
@@ -36,6 +39,129 @@ let failures=0;
       catch(error){failures++;console.error('FAIL '+name+': '+error.message);}
       finally{await page.close();}
     }
+    async function mobileGallery(page, count, platform='iPhone', mode='normal') {
+      await page.setViewportSize({width:375,height:812});
+      await page.addInitScript(({platform,mode})=>{
+        Object.defineProperty(navigator,'userAgent',{value:platform});
+        window.shares=[];
+        navigator.canShare=({files})=>mode!=='unsupported' && files.length<=10;
+        navigator.share=async payload=>{
+          if(!navigator.userActivation.isActive || Object.keys(payload).join()!=='files') throw Error('Invalid share');
+          if(mode==='cancel') { mode='normal'; throw new DOMException('Cancelled','AbortError'); }
+          if(mode==='reject') { mode='normal'; throw new DOMException('Too many','NotAllowedError'); }
+          window.shares.push(await Promise.all(payload.files.map(async f=>({
+            name:f.name,type:f.type,bytes:[...new Uint8Array(await f.arrayBuffer())]
+          }))));
+        };
+      },{platform,mode});
+      const ids=[];
+      await page.route('https://script.google.com/**',async route=>{
+        const body=route.request().postDataJSON();
+        if(body.action==='get_gallery') return route.fulfill({json:{success:true,images:Array.from({length:count},(_,i)=>({
+          file_id:String(i), filename:'same.jpg',size:8,url:'https://preview.test/thumb'
+        }))}});
+        const id=Number(body.file_id);ids.push(id);
+        const original=Buffer.from(photo);original[7]=id;
+        if(mode==='failure' && ids.length===1) return route.fulfill({json:{success:false,error:'Photo unavailable'}});
+        return route.fulfill({json:{success:true,size:8,file_data:original.toString('base64')}});
+      });
+      await page.goto('https://studio.test/gallery.html?id=example');
+      await page.locator('#galleryPass').fill('a-strong-password');await page.locator('#unlockBtn').click();
+      await page.locator('#galleryView').waitFor();
+      return ids;
+    }
+    await check('200 mobile originals are shared in order with fresh taps and explicit confirmation',async page=>{
+      const ids=await mobileGallery(page,200);
+      const action=page.locator('#phoneAction'),confirm=page.locator('#phoneConfirm');
+      await action.click();
+      for(let part=0;part<20;part++) {
+        await action.filter({hasText:'Open share menu'}).click({timeout:5000});
+        await confirm.waitFor({timeout:4000});
+        if(part===0) {
+          assert.equal(ids.length,20);
+          assert.equal(await page.locator('#phoneProgress').evaluate(p=>p.value),0);
+          if(process.env.UI_SCREENSHOT_DIR) await page.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,'phone-save.png')});
+        }
+        await confirm.click();
+      }
+      assert.match(await page.locator('#phoneStatus').innerText(),/confirmed 200 of 200/);
+      const files=await page.evaluate(()=>window.shares.flat());
+      assert.equal(files.length,200);assert.equal(new Set(files.map(f=>f.name)).size,200);
+      assert.equal(ids.length,200);
+      files.forEach((file,i)=>{assert.equal(file.type,'image/jpeg');assert.deepEqual(file.bytes,[255,216,255,224,0,1,2,i]);});
+    });
+    await check('mobile prepares decodable private JPEG and PNG originals without sending credentials to the share target',async page=>{
+      const gallery=setup();gallery.create('client-real');
+      const originals=['Diana1 (1).jpeg','logo.png'].map(name=>fs.readFileSync(path.join(root,'images',name)));
+      for (const [i,bytes] of originals.entries()) {
+        const result=gallery.admin({action:'admin_add_gallery_image',gallery_id:'client-real',file_name:['real.jpg','real.png'][i],file_data:bytes.toString('base64')});
+        assert(result.success);
+      }
+      await page.route('https://script.google.com/**',route=>route.fulfill({json:gallery.post(route.request().postDataJSON())}));
+      await page.addInitScript(()=>{
+        Object.defineProperty(navigator,'userAgent',{value:'iPhone'});
+        navigator.canShare=({files})=>files.length<=20;
+        navigator.share=async payload=>{
+          if(!navigator.userActivation.isActive || Object.keys(payload).join()!=='files') throw Error('Unexpected share');
+          window.originals=await Promise.all(payload.files.map(async f=>{
+            const url=URL.createObjectURL(f);
+            const img=new Image();img.src=url;await img.decode();URL.revokeObjectURL(url);
+            const hash=await crypto.subtle.digest('SHA-256',await f.arrayBuffer());
+            return [f.type,Array.from(new Uint8Array(hash))];
+          }));
+        };
+      });
+      await page.goto('https://studio.test/gallery.html?id=client-real');
+      await page.locator('#galleryPass').fill('a-strong-password');await page.locator('#unlockBtn').click();
+      await page.locator('#phoneAction').click();
+      await page.locator('#phoneAction').filter({hasText:'Open share menu'}).click();
+      await page.locator('#phoneConfirm').waitFor();
+      const files=await page.evaluate(()=>window.originals);
+      assert.deepEqual(files,originals.map((bytes,i)=>[['image/jpeg','image/png'][i],Array.from(require('node:crypto').createHash('sha256').update(bytes).digest())]));
+    });
+    for(const mode of ['cancel','reject','failure','unsupported']) await check('mobile sharing handles '+mode,async page=>{
+      const ids=await mobileGallery(page,12,'Android',mode);
+      const action=page.locator('#phoneAction');
+      if(mode==='unsupported') {
+        assert(await action.isHidden());assert(await page.locator('#phoneHelp p').first().isVisible());
+        assert(await page.locator('#downloadAllBtn').isEnabled());return;
+      }
+      await page.locator('#phoneGroup').selectOption('1');
+      await action.click();
+      if(mode==='failure') {
+        await page.locator('#phoneStatus').filter({hasText:'could not be prepared'}).waitFor({timeout:4000});
+        await action.click();
+      }
+      await action.filter({hasText:'Open share menu'}).click({timeout:4000});
+      if(mode!=='failure') {
+        assert(await page.locator('#phoneConfirm').isHidden());
+        await action.click();
+        assert.equal(ids.length,2);
+      }
+      await page.locator('#phoneConfirm').waitFor({timeout:4000});
+      assert(ids.every(id=>id>=10));
+      assert.equal(await page.evaluate(()=>window.shares[0].length),mode==='reject'?1:2);
+    });
+    await check('cancel preparation, retry, and fall back to the original when a single share fails',async page=>{
+      await mobileGallery(page,1,'iPhone','reject');
+      const action=page.locator('#phoneAction');
+      const delay=route=>new Promise(resolve=>setTimeout(resolve,600)).then(()=>route.fallback());
+      await page.route('https://script.google.com/**',delay);
+      await action.click();assert(await page.locator('#downloadAllBtn').isDisabled());
+      await page.locator('#phoneCancel').click();
+      await page.locator('#phoneStatus').filter({hasText:'cancelled'}).waitFor();
+      await page.unroute('https://script.google.com/**',delay);
+      await action.click();await action.filter({hasText:'Open share menu'}).click();
+      await page.locator('#phoneStatus').filter({hasText:'Touch and hold'}).waitFor();
+      assert.match(await page.locator('#phoneFallback').getAttribute('src'),/^blob:/);
+      assert(await page.locator('#downloadAllBtn').isEnabled());
+      await page.locator('#phoneConfirm').click();
+      assert.equal(await page.locator('#phoneFallback').getAttribute('src'),null);
+      await page.locator('#lockGallery').click();
+      await page.locator('#galleryPass').waitFor();
+      assert.equal(await page.locator('#galleryPass').inputValue(),'');
+      assert.equal(await page.locator('.gallery-item').count(),0);
+    });
     await check('password visibility includes dynamically created gallery passwords',async page=>{
       async function toggle(id) {
         const input=page.locator('#'+id);await input.fill('visibility-test');
@@ -47,6 +173,13 @@ let failures=0;
       await page.goto('https://studio.test/gallery.html?id=client-one');await toggle('galleryPass');
       await page.goto('https://studio.test/admin.html');await toggle('gateToken');
       await page.locator('#gateToken').fill('admin-secret');await page.locator('#loginBtn').click();
+      await page.getByRole('button',{name:'Client Galleries',exact:true}).click();
+      const row=page.locator('#galleriesList tr').first();
+      assert(!(await row.innerText()).includes('a-strong-password'));
+      await row.getByRole('button',{name:'Show password'}).click();
+      await row.getByText('a-strong-password').waitFor();
+      await page.getByRole('button',{name:'Manage Bookings'}).click();
+      assert(!(await row.textContent()).includes('a-strong-password'));
       await page.getByRole('button',{name:'Client Galleries',exact:true}).click();
       await page.locator('#newGalleryBtn').click();await toggle('galPassword');
     });
@@ -67,7 +200,8 @@ let failures=0;
       await img.dispatchEvent('touchend',{changedTouches:[{identifier:1,clientX:70,clientY:310}]});
       assert.equal(await img.getAttribute('alt'),'photo-1.jpg');
       await page.keyboard.press('ArrowLeft');assert.equal(await img.getAttribute('alt'),'photo-3.jpg');
-      await img.click({force:true});assert(await page.locator('#lightbox').isVisible());
+      await img.evaluate(node=>node.decode());
+      await img.click();assert(await page.locator('#lightbox').isVisible());
       await page.keyboard.press('Escape');assert(await page.locator('#lightbox').isHidden());
       assert(await tile.evaluate(node=>node===document.activeElement));
     });
@@ -161,22 +295,93 @@ let failures=0;
         assert.match(await page.locator(brokenSection==='bookings'?'#reviewsTableBody':'#bookingTableBody').innerText(),/Test (Client|Reviewer)/);
       });
     }
-    await check('placeholder footer link does not throw',async page=>{
-      await page.goto('https://studio.test/about.html');await page.getByRole('link',{name:'Privacy Policy',exact:true}).click();
+    for(const name of ['index','experience','investment','about','portfolio','contact']) await check(name+' mobile menu and link destinations',async page=>{
+      await page.setViewportSize({width:360,height:640});
+      await page.goto('https://studio.test/'+name+'.html');
+      const links=await page.locator('a[href]').evaluateAll(list=>list.map(el=>el.getAttribute('href')));
+      for(const href of links) {
+        assert(href && href!=='#');
+        if(href.startsWith('#')) assert.equal(await page.locator(href).count(),1);
+        else if(!/^(https:|tel:|mailto:)/.test(href)) assert(fs.existsSync(path.join(root,href.split('#')[0])),href);
+      }
+      const menu=page.locator('#mobileMenu'), hamburger=page.locator('#hamburger');
+      assert(await menu.evaluate(node=>node.inert));
+      await hamburger.click();
+      assert.equal(await hamburger.getAttribute('aria-expanded'),'true');
+      assert.equal(await menu.locator('.mobile-nav a').count(),5);
+      await page.keyboard.press('Escape');
+      assert(await menu.evaluate(node=>node.inert));
+      await hamburger.click();
+      await menu.locator('.mobile-nav a[href="contact.html"]').click({timeout:3000});
+      await page.waitForURL('**/contact.html');
+    });
+    await check('experience photos and homepage services controls',async page=>{
+      await page.goto('https://studio.test/experience.html');
+      await page.locator('#experiencePortfolioNext').click();
+      await page.locator('#experiencePortfolioProgress').filter({hasText:'02 /'}).waitFor();
+      await page.locator('#experiencePortfolioPrev').click();
+      await page.locator('#experiencePortfolioProgress').filter({hasText:'01 /'}).waitFor();
+      await page.goto('https://studio.test/index.html');
+      const active=page.locator('#servicesShowcase .service-card.active');
+      const name=await active.innerText();
+      await page.locator('.services-next').click();assert.notEqual(await active.innerText(),name);
+      await page.locator('.services-prev').click();assert.equal(await active.innerText(),name);
+    });
+    await check('review keyboard rating, approval, publication and admin sign-out',async page=>{
+      await page.goto('https://studio.test/index.html');
+      const photo=await page.locator('#portfolioPhoto').getAttribute('src');
+      await page.locator('#reviewName').fill('Browser Reviewer');
+      await page.locator('.star-button').first().focus();await page.keyboard.press('ArrowRight');
+      assert.equal(await page.locator('#reviewRating').inputValue(),'2');
+      await page.locator('#reviewMessage').fill('Our family photos were beautiful!');
+      await page.locator('#submitReviewBtn').click();
+      await page.locator('#reviewSuccessMessage').waitFor({timeout:4000});
+      assert.equal(await page.locator('#portfolioPhoto').getAttribute('src'),photo);
+      assert.equal(await page.locator('.review-card').filter({hasText:'Browser Reviewer'}).count(),0);
+      await page.goto('https://studio.test/admin.html');
+      await page.locator('#gateToken').fill('admin-secret');await page.locator('#loginBtn').click();
+      await page.getByRole('button',{name:'Portfolio Manager',exact:true}).click();
+      const row=page.locator('#reviewsTableBody tr').filter({hasText:'Browser Reviewer'});
+      await row.getByRole('button',{name:'Approve'}).click({timeout:4000});
+      await row.getByText('Approved',{exact:true}).waitFor({timeout:4000});
+      await page.locator('#signOut').click();
+      await page.locator('#gateToken').waitFor();
+      assert.equal(await page.locator('#gateToken').inputValue(),'');
+      await page.goto('https://studio.test/index.html');
+      await page.locator('.review-card').filter({hasText:'Browser Reviewer'}).waitFor({timeout:4000});
+    });
+    await check('wrong password leaves the gallery locked',async page=>{
+      await page.goto('https://studio.test/gallery.html?id=client-one');
+      await page.locator('#galleryPass').fill('incorrect');await page.locator('#unlockBtn').click();
+      await page.locator('#gateMsg.error').waitFor();
+      assert(await page.locator('#galleryView').isHidden());
+      assert.equal(await page.locator('.gallery-item').count(),0);
     });
     await check('missing gallery ID displays its error',async page=>{
       await page.goto('https://studio.test/gallery.html');assert(await page.locator('#gateMsg').isVisible(),'Gallery error is inside hidden authGate');
     });
-    await check('client unlock renders originals and download controls',async page=>{
+    await check('client unlock renders private previews and opens an authenticated original',async page=>{
       await page.goto('https://studio.test/gallery.html?id=client-one');await page.locator('#galleryPass').fill('a-strong-password');await page.locator('#unlockBtn').click();
       await page.locator('#galleryView').waitFor({state:'visible'});assert.equal(await page.locator('#photoGrid img').count(),1);assert(await page.locator('#downloadAllBtn').isEnabled());
+      await page.locator('#photoGrid img[src^="data:image/png"]').waitFor();
+      await page.locator('.gallery-item').click();
+      await page.waitForFunction(()=>document.querySelector('#lightboxImg').src.startsWith('blob:'));
+      const original=await page.evaluate(async()=>[...new Uint8Array(await (await fetch(document.querySelector('#lightboxImg').src)).arrayBuffer())]);
+      assert.deepEqual(original,[...photo]);
+      await page.keyboard.press('Escape');assert.equal(await page.locator('#lightboxImg').getAttribute('src'),null);
     });
     await check('booking wizard completes using native date fallback',async page=>{
+      await page.setViewportSize({width:360,height:720});
       await page.goto('https://studio.test/contact.html');await page.locator('.session-card').first().click();
       assert.equal(await page.locator('#preferred_date').getAttribute('type'),'date');
       await page.locator('[name=name]').fill('Browser Client');await page.locator('[name=email]').fill('browser@example.com');
-      await page.locator('#preferred_date').fill('2027-09-10');await page.locator('[name=message]').fill('Browser test');
-      await page.locator('#nextBtn-2').click();await page.locator('#submitBtn').click();
+      await page.locator('#preferred_date').fill('2027-06-10');await page.locator('[name=message]').fill('Browser test');
+      await page.locator('#nextBtn-2').click();assert(await page.locator('#dateError').isVisible());
+      await page.locator('#preferred_date').fill('2027-09-10');
+      await page.locator('[name=name]').press('Enter');
+      await page.locator('#wizard-step-3').waitFor({timeout:3000});
+      assert(await page.locator('#wizard-success').isHidden());
+      await page.locator('#submitBtn').click();
       await page.locator('#success-ref-id').filter({hasText:'DO-'}).waitFor();assert(await page.locator('#wizard-success').isVisible());
     });
     await check('real ZIP survives blocked picker and can be saved again without refetching',async page=>{
@@ -231,7 +436,7 @@ let failures=0;
       });
     }
     await check('gallery confirms every image, reports failure, and retries only failed previews',async page=>{
-      const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
+      const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAADElEQVR4nGNgGB4AAADIAAGtQHYiAAAAAElFTkSuQmCC','base64');
       const calls={};let fail=true;
       await page.route('https://preview.test/**',async route=>{
         const id=new URL(route.request().url()).pathname;calls[id]=(calls[id]||0)+1;

@@ -30,7 +30,7 @@ const SiteUI = (() => {
       .observe(document.body, { childList: true, subtree: true });
   });
 
-  function photoViewer(root, image, caption) {
+  function photoViewer(root, image, caption, loadOriginal) {
     let photos = [], index = 0, opened = false, previousFocus, overflow, touch;
     root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true');
     root.setAttribute('aria-label', 'Photo viewer');
@@ -46,12 +46,40 @@ const SiteUI = (() => {
     previous.setAttribute('aria-label', 'Previous photo'); next.setAttribute('aria-label', 'Next photo');
     const count = document.createElement('span'); count.className = 'photo-count'; count.setAttribute('aria-live', 'polite');
     navigation.append(previous, count, next); root.append(navigation);
-    function render() {
-      image.src = photos[index].url;
+    let loading, originalUrl;
+    const notice = document.createElement('span');
+    notice.className = 'photo-notice';
+    notice.setAttribute('role', 'status');
+    root.append(notice);
+    function clearOriginal() {
+      loading?.abort();
+      if (originalUrl) URL.revokeObjectURL(originalUrl);
+      originalUrl = null;
+      notice.textContent = '';
+    }
+    async function render() {
+      clearOriginal();
+      const photo = photos[index];
+      if (photo.url) image.src = photo.url;
+      else image.removeAttribute('src');
       image.alt = photos[index].caption || `Photo ${index + 1}`;
       if (caption) caption.textContent = photos[index].caption || '';
       count.textContent = `${index + 1} / ${photos.length}`;
       previous.disabled = next.disabled = photos.length < 2;
+      if (loadOriginal && photo.private_preview) {
+        loading = new AbortController();
+        const { signal } = loading;
+        notice.textContent = 'Loading original…';
+        try {
+          const file = await loadOriginal(index, signal);
+          if (signal.aborted) return;
+          originalUrl = URL.createObjectURL(file);
+          image.src = originalUrl;
+          notice.textContent = '';
+        } catch (_) {
+          if (!signal.aborted) notice.textContent = 'Original unavailable. Reopen the photo to retry.';
+        }
+      }
     }
     function move(step) { if (opened) { index = (index + step + photos.length) % photos.length; render(); } }
     previous.addEventListener('click', () => move(-1)); next.addEventListener('click', () => move(1));
@@ -83,6 +111,9 @@ const SiteUI = (() => {
     }
     function close() {
       if (!opened) return;
+      clearOriginal();
+      image.removeAttribute('src');
+      photos = [];
       opened = false; touch = null; root.style.display = 'none'; root.classList.remove('active');
       document.body.style.overflow = overflow;
       document.removeEventListener('keydown', keydown);

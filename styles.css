@@ -317,7 +317,10 @@ a { text-decoration: none; color: inherit; }
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
+  overflow: hidden auto;
+  padding: 6rem 1rem 2rem;
+  background: var(--ivory);
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.5s var(--ease-luxury);
@@ -325,6 +328,7 @@ a { text-decoration: none; color: inherit; }
 .mobile-menu.open { opacity: 1; pointer-events: all; }
 
 .mobile-menu-bg {
+  overflow: hidden;
   position: absolute;
   inset: 0;
   background: var(--ivory);
@@ -378,6 +382,8 @@ a { text-decoration: none; color: inherit; }
 .mobile-nav a:hover { color: var(--gold); }
 
 .mobile-menu-footer {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   position: relative;
   z-index: 1;
   display: flex;
@@ -1299,7 +1305,7 @@ footer {
   margin-bottom: 1.5rem;
   font-weight: 400;
 }
-.footer-nav-col a {
+.footer-nav-col a, .footer-nav-col span {
   display: block;
   font-size: 0.82rem;
   font-weight: 400;
@@ -1610,6 +1616,7 @@ footer {
 
 .form-grid {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.25rem;
 }
 
@@ -1623,7 +1630,7 @@ footer {
   border-radius: 16px;
 }
 
-.session-card h4 {
+.session-card span {
   font-family: var(--font-display);
   font-size: 1.4rem;
   font-weight: 400;
@@ -1644,11 +1651,13 @@ footer {
 
 .form-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
   gap: 1.25rem;
 }
 
 .form-control {
+  min-width: 0;
+  font-size: 1rem;
   padding: 1rem;
   border-radius: 10px;
   border: 1px solid var(--border-color);
@@ -1698,6 +1707,18 @@ footer {
 
 .wizard-step {
   display: none;
+  scroll-margin-top: 7rem;
+}
+
+#availability, #dateError { margin: .75rem 0; font-size: .95rem; }
+#dateError { color: #902223; }
+.footer-nav-col, .service-desc, #preview-container { min-width: 0; overflow-wrap: anywhere; }
+#folderBackRow { scroll-margin-top: 7rem; }
+@media (max-width: 540px) {
+  .session-card { padding: 1.5rem .25rem; }
+  .session-card span { font-size: 1.1rem; overflow-wrap: anywhere; }
+  .wizard-progress { font-size: .7rem; gap: .35rem; }
+  .wizard-actions button { width: 100%; padding: 1rem .5rem; }
 }
 
 .wizard-step.active {

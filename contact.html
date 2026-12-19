@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Contact | Diana Obermeyer Photography</title>
   <meta name="description" content="Contact Diana Obermeyer Photography for wedding, engagement, and portrait bookings." />
-  <link rel="stylesheet" href="styles.css" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/themes/light.css">
-  <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+  <link rel="stylesheet" href="styles.css?v=phone-review-1" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css" integrity="sha384-RkASv+6KfBMW9eknReJIJ6b3UnjKOKC5bOUaNgIY778NFbQ8MtWq9Lr/khUgqtTt" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/themes/light.css" integrity="sha384-rIgecP9YLB9VHSVhX0umyaajtH4aRoCYEkETYd9gQb4xBp0B3bhkvQe26qJJE/ED" crossorigin="anonymous">
+  <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js" integrity="sha384-5JqMv4L/Xa0hfvtF06qboNdhvuYXUku9ZrhZh3bSk8VXF0A/RuSLHpLsSV9Zqhl6" crossorigin="anonymous" defer></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="icon" href="images/logo.png" type="image/x-icon" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -100,30 +100,18 @@
         <span id="step-badge-3">3. Confirm</span>
       </div>
 
-      <form id="contactForm" class="form-grid">
+      <form method="post" id="contactForm" class="form-grid">
         <input type="hidden" id="session_type" name="session_type" required />
 
         <div id="wizard-step-1" class="wizard-step active">
           <p class="section-body text-center">Select your session category to begin:</p>
           <div class="session-grid">
-            <div class="session-card" data-value="Wedding">
-              <h4>Wedding</h4>
-            </div>
-            <div class="session-card" data-value="Engagement">
-              <h4>Engagement</h4>
-            </div>
-            <div class="session-card" data-value="Portrait">
-              <h4>Portrait</h4>
-            </div>
-            <div class="session-card" data-value="Elopement">
-              <h4>Elopement</h4>
-            </div>
-            <div class="session-card" data-value="Family">
-              <h4>Family</h4>
-            </div>
-            <div class="session-card" data-value="Other">
-              <h4>Other</h4>
-            </div>
+            <button type="button" class="session-card" data-value="Wedding"><span>Wedding</span></button>
+            <button type="button" class="session-card" data-value="Engagement"><span>Engagement</span></button>
+            <button type="button" class="session-card" data-value="Portrait"><span>Portrait</span></button>
+            <button type="button" class="session-card" data-value="Elopement"><span>Elopement</span></button>
+            <button type="button" class="session-card" data-value="Family"><span>Family</span></button>
+            <button type="button" class="session-card" data-value="Other"><span>Other</span></button>
           </div>
         </div>
 
@@ -131,17 +119,19 @@
           <h3 id="step-2-heading" class="section-title text-center">Tell me about your session</h3>
 
           <div class="form-row">
-            <input class="form-control" type="text" name="name" placeholder="Your name" required />
-            <input class="form-control" type="email" name="email" placeholder="Your email" required />
+            <input class="form-control" type="text" name="name" aria-label="Your name" placeholder="Your name" required />
+            <input class="form-control" type="email" name="email" aria-label="Your email" placeholder="Your email" required />
           </div>
 
           <div class="form-row">
-            <input class="form-control" type="tel" name="phone" placeholder="Phone number" />
-            <input class="form-control" type="text" id="preferred_date" name="preferred_date" placeholder="Select your preferred date" required />
+            <input class="form-control" type="tel" name="phone" aria-label="Phone number" placeholder="Phone number" />
+            <input class="form-control" type="date" aria-describedby="availability dateError" id="preferred_date" name="preferred_date" aria-label="Select your preferred date" placeholder="Select your preferred date" required />
           </div>
 
-          <input class="form-control" type="text" name="location" placeholder="Venue name or general location city" />
-          <textarea class="form-control form-textarea" name="message" rows="5" placeholder="Share your beautiful vision, schedule ideas, or unique requests..." required></textarea>
+          <p id="availability" role="status">Checking availability…</p>
+          <p id="dateError" role="alert" hidden>Please choose an available date.</p>
+          <input class="form-control" type="text" name="location" aria-label="Venue name or general location city" placeholder="Venue name or general location city" />
+          <textarea class="form-control form-textarea" name="message" rows="5" aria-label="Session details" placeholder="Share your beautiful vision, schedule ideas, or unique requests..." required></textarea>
 
           <div class="wizard-actions">
             <button type="button" id="prevBtn-2" class="btn-secondary">Back</button>
@@ -164,9 +154,9 @@
 
       <div id="wizard-success" class="form-panel form-panel--success" hidden>
         <span class="success-headline">Thank You</span>
-        <h3 class="section-title success-booking-title">Your Story is Registered</h3>
+        <h3 class="section-title success-booking-title">Request received</h3>
         <p class="section-body success-body">
-          Your booking request has been securely delivered to our studio. We have reserved your itinerary under Reference ID: <strong id="success-ref-id"></strong>.
+          Your request is waiting for Diana’s confirmation. Your reference number is <strong id="success-ref-id"></strong>.
         </p>
         <div class="section-divider section-divider--small"></div>
         <p class="section-body text-italic">
@@ -178,11 +168,11 @@
     <div class="services-grid">
       <div class="service-card reveal">
         <h3 class="service-title">Email</h3>
-        <p class="service-desc">dianaobermeyerphotography@gmail.com</p>
+        <p class="service-desc"><a href="mailto:dianaobermeyerphotography@gmail.com">dianaobermeyerphotography@gmail.com</a></p>
       </div>
       <div class="service-card reveal delay-1">
         <h3 class="service-title">Phone</h3>
-        <p class="service-desc">+1 (812) 573 1932</p>
+        <p class="service-desc"><a href="tel:+18125731932">+1 (812) 573 1932</a></p>
       </div>
       <div class="service-card reveal delay-2">
         <h3 class="service-title">Location</h3>
@@ -217,20 +207,19 @@
           <h4>Connect</h4>
           <a href="mailto:dianaobermeyerphotography@gmail.com">dianaobermeyerphotography@gmail.com</a>
           <a href="tel:+18125731932">+1 (812) 573 1932</a>
-          <a href="#">Evansville, IN</a>
+          <span>Evansville, IN</span>
         </div>
       </div>
     </div>
     <div class="footer-bottom">
       <span>© 2026 Diana Obermeyer Photography. All rights reserved.</span>
       <div class="footer-legal">
-        <a href="#">Privacy Policy</a>
-        <a href="#">Terms</a>
+        <a href="mailto:dianaobermeyerphotography@gmail.com?subject=Privacy%20and%20terms">Ask about privacy &amp; terms</a>
         <a href="admin.html" class="footer-admin-link">Studio Login</a>
       </div>
     </div>
   </footer>
 
-  <script src="script.js"></script>
+  <script src="script.js?v=phone-review-1"></script>
 </body>
 </html>

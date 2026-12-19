@@ -44,13 +44,34 @@ function doPost(e) {
     const data = JSON.parse(e.postData.contents);
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid request.');
     const action = data.action === undefined ? '' : data.action;
-    const actions = ['', 'submit_review', 'get_gallery', 'download_gallery_image', 'admin_verify', 'admin_fetch_all', 'admin_list_galleries', 'admin_update_booking', 'admin_update_review', 'admin_add_gallery', 'admin_create_gallery', 'admin_add_gallery_image'];
+    const actions = ['', 'submit_review', 'get_gallery', 'gallery_previews', 'download_gallery_image',
+      'admin_verify', 'admin_fetch_all', 'admin_list_galleries', 'admin_gallery_password',
+      'admin_update_booking', 'admin_update_review', 'admin_add_gallery', 'admin_create_gallery', 'admin_add_gallery_image'];
     if (!actions.includes(action)) throw new Error('Unknown action.');
     if (action.startsWith('admin_') && !isAdmin(data.token)) throw new Error('Unauthorized');
+    if (['get_gallery', 'gallery_previews', 'download_gallery_image', 'admin_create_gallery', 'admin_gallery_password', 'admin_add_gallery_image'].includes(action)) textField(data, 'gallery_id', 160, true);
+    if (['get_gallery', 'gallery_previews', 'download_gallery_image', 'admin_create_gallery'].includes(action)) textField(data, 'password', 256, true);
+    if (action === 'gallery_previews') {
+      if (!Array.isArray(data.ids) || !data.ids.length || data.ids.length > 8 ||
+          data.ids.some(id => typeof id !== 'string' || !id || id.length > 256)) throw new Error('Invalid preview request.');
+      const row = authenticatedGalleryRow(data.gallery_id, data.password);
+      const previews = data.ids.map(id => {
+        try {
+          const thumbnail = galleryFile(row, id).getThumbnail();
+          if (!thumbnail || !/^image\/(jpeg|png|webp|gif)$/.test(thumbnail.getContentType())) return null;
+          return { type: thumbnail.getContentType(), data: Utilities.base64Encode(thumbnail.getBytes()) };
+        } catch (_) { return null; }
+      });
+      return jsonResult({ success: true, previews });
+    }
+    if (action === 'admin_gallery_password') {
+      const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('ClientGalleries');
+      const row = sheet.getDataRange().getValues().slice(1).find(r => String(r[0]) === data.gallery_id);
+      if (!row || !row[2]) throw new Error('Password unavailable.');
+      return jsonResult({ success: true, password: String(row[2]) });
+    }
     if (action === 'admin_fetch_all' || action === 'admin_list_galleries') return legacyGet({ parameter: { action: action, token: data.token } });
     if (action === 'admin_verify') return jsonResult({ success: true, upload_protocol: 2 });
-    if (['get_gallery', 'download_gallery_image', 'admin_create_gallery', 'admin_add_gallery_image'].includes(action)) textField(data, 'gallery_id', 160, true);
-    if (['get_gallery', 'download_gallery_image', 'admin_create_gallery'].includes(action)) textField(data, 'password', 256, true);
     if (action === 'get_gallery') return jsonResult(getGallery(data.gallery_id, data.password));
     if (action === 'download_gallery_image') {
       textField(data, 'file_id', 256, true);
@@ -151,8 +172,9 @@ function storeImage(folder, base64, name, scope, prepared, releaseCreationLock) 
   if (!file) file = folder.createFile(Utilities.newBlob(image.bytes, image.type, storedName));
   if (releaseCreationLock) releaseCreationLock();
   if (!duplicate || !file.getDescription()) file.setDescription(JSON.stringify({ original_name: name }));
+  // Only the public portfolio needs public links. Never broaden client permissions.
+  if (scope === 'client') return { success: true, duplicate: duplicate, fileId: file.getId() };
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-  // Keep folders private. Individual image links remain public for compatibility.
   return { success: true, duplicate: duplicate, fileId: file.getId(), url: imageUrl(file.getId()) };
 }
 function originalImageName(file) {
@@ -1364,8 +1386,7 @@ function listGalleries() {
 
           // Only count image files
           if (
-            file.getMimeType() &&
-            file.getMimeType().startsWith("image/")
+            !file.isTrashed() && /^image\/(jpeg|png|webp|gif)$/.test(file.getMimeType())
           ) {
             imageCount++;
           }
@@ -1390,14 +1411,8 @@ function listGalleries() {
       client_name:
         data[i][1] || "",
 
-      password:
-        data[i][2] || "",
-
       image_count:
-        imageCount,
-
-      folder_id:
-        folderId || ""
+        imageCount
 
     });
 
@@ -1451,7 +1466,7 @@ function createGallery(
       .getValues()
       .find(
         row =>
-          row[0] === galleryId
+          String(row[0]) === galleryId
       );
 
 
@@ -1503,8 +1518,7 @@ function authenticatedGalleryRow(galleryId, password) {
   return row;
 }
 
-function downloadGalleryImage(galleryId, password, fileId, offset) {
-  const row = authenticatedGalleryRow(galleryId, password);
+function galleryFile(row, fileId) {
   if (!row[4]) throw new Error('Gallery folder not found.');
   const file = DriveApp.getFileById(fileId);
   const parents = file.getParents();
@@ -1513,6 +1527,11 @@ function downloadGalleryImage(galleryId, password, fileId, offset) {
     if (parents.next().getId() === String(row[4])) belongsToGallery = true;
   }
   if (!belongsToGallery || file.isTrashed() || !/^image\/(jpeg|png|webp|gif)$/.test(file.getMimeType())) throw new Error('Photo is not available in this gallery.');
+  return file;
+}
+
+function downloadGalleryImage(galleryId, password, fileId, offset) {
+  const file = galleryFile(authenticatedGalleryRow(galleryId, password), fileId);
   if (offset !== undefined) {
     const total = file.getSize();
     if (!Number.isSafeInteger(offset) || offset < 0 || offset >= total) throw new Error('Invalid photo byte offset.');
@@ -1540,17 +1559,17 @@ function downloadGalleryImage(galleryId, password, fileId, offset) {
 
 function getGallery(galleryId, password) {
   const row = authenticatedGalleryRow(galleryId, password);
-  const folder = getGalleryFolder(galleryId, false);
+  const folder = row[4] ? DriveApp.getFolderById(String(row[4])) : null;
   if (!folder) return { success: true, gallery: { client_name: row[1] }, images: [] };
   const files = folder.getFiles();
   const images = [];
   while (files.hasNext()) {
     const file = files.next();
-    if (!/^image\/(jpeg|png|webp|gif)$/.test(file.getMimeType())) continue;
+    if (file.isTrashed() || !/^image\/(jpeg|png|webp|gif)$/.test(file.getMimeType())) continue;
     // A read never changes permissions or silently creates replacement folders.
-    images.push({ filename: originalImageName(file), file_id: file.getId(), size: file.getSize(), url: imageUrl(file.getId()) });
+    images.push({ filename: originalImageName(file), file_id: file.getId(), size: file.getSize(), private_preview: true });
   }
-  images.sort((a, b) => a.filename.localeCompare(b.filename));
+  images.sort((a, b) => a.filename.localeCompare(b.filename) || a.file_id.localeCompare(b.file_id));
   return { success: true, gallery: { client_name: row[1] }, images: images };
 }
 

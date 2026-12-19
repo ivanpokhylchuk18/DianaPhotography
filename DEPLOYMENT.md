@@ -1,6 +1,28 @@
 # Deploying the repair
 
-Changes are saved locally; nothing has been published to your website or Google account.
+Publishing the website on GitHub and deploying the Google Apps Script are separate steps.
+
+## Current release — phone downloads and site review
+
+Use this section for the current release. The older entries below describe previous deployments.
+
+### Website first
+
+1. Publish all eight HTML files and `gallery-photos.js` (new), `gallery-download.js`, `ui-controls.js`, `script.js` and `styles.css` together. Keep `ui-controls.css`, `vendor/`, `images/` and the existing domain configuration in place. Confirm the new helper loads as JavaScript over HTTPS on the public site.
+2. Test a studio-owned gallery on an iPhone in Safari and an Android phone in Chrome. Include a portrait, a landscape, an original larger than 8 MiB and enough images for two groups. The website works with the prior original-file download API. It needs `file_id`, byte sizes and the same authenticated original and range requests as ZIP.
+3. Tap **Prepare photos**, then **Open share menu**. On iPhone scroll down for **Save Images** if offered. On Android select a compatible photos app if available. Check the number of pictures and their dimensions in the destination. Confirm the group on the site to prepare the next one. Test closing the menu, retrying, selecting a smaller group and restarting at a specific range. Confirmation resets on reload. Keep the page open while preparing files.
+4. Check ZIP extraction on desktop. Confirm that a failed or cancelled download can be retried, and that **Lock gallery** returns to the password prompt.
+
+### Google backend and privacy
+
+The phone feature can ship separately. The following changes need the updated Apps Script for private previews, restricted new uploads and individual admin password retrieval.
+
+1. Back up the current **Diana Bookings** Apps Script source and note the deployed version. Compare the editor and deployed version with the previous local file (`git show 86fe7b4:apps-script/Code.gs`). Preserve any online edits, folder configuration, script properties, triggers and deployment URL when merging [Code.gs](apps-script/Code.gs). The editor and the deployment can differ.
+2. Verify that the new gallery and admin pages have reached the live site. Older gallery pages expect public preview URLs. Save the merged script and choose **Deploy → Manage deployments → select the existing web app → Edit → Version → New version → Deploy**. [Updating the existing deployment](https://developers.google.com/apps-script/concepts/deployments#edit_a_versioned_deployment) keeps the same URL. Keep the Google Drive API enabled for byte ranges. Verify owner authorization in Google. Never put the admin token in the site or a URL.
+3. Use a private studio test folder. Check an existing gallery and a newly uploaded photo. Confirm correct and incorrect passwords, previews, opening originals, bulk saving, admin reveal and sign-out. Check that a signed-out browser cannot open the new file directly via Drive. Missing Drive thumbnails should offer access to the authenticated original.
+4. Review sharing on older files and their parent folders separately with the owner. This release leaves prior permissions and existing passwords intact. Keep the bookings spreadsheet restricted to the owner. Before changing any older links, confirm the new viewer works for those galleries.
+
+For rollback keep the updated website while reverting the Apps Script deployment first. Older scripts may expose links or broaden sharing again. Pause client uploads until permissions and the viewer are verified. Rolling back code does not change existing Drive permissions.
 
 ## October 25: password visibility and photo navigation
 

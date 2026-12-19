@@ -1,7 +1,8 @@
 /* Original photos are fetched through the password-checked Apps Script API.
  * zip.js is bundled locally; STORE mode preserves bytes without recompression.
  *
- * Two delivery modes:
+ * Mobile sharing prepares a bounded group of original files for the native share sheet.
+ * Two ZIP delivery modes:
  *  - Browsers with showSaveFilePicker (desktop Chrome/Edge): ONE ZIP streamed straight to disk.
  *  - Every other browser (iPhone/iPad, Safari, Firefox, Android): a ZIP has to be built in memory,
  *    so the collection is delivered as several smaller ZIP parts, one at a time, instead of
@@ -26,14 +27,14 @@ const GalleryDownload = (() => {
   // How much original-photo data one in-memory ZIP part may hold.
   function defaultPartBytes() { return isMobile() ? 200 * MB : 800 * MB; }
 
-  // Split photos into consecutive parts of roughly `limit` bytes. Returns arrays of image indexes.
-  function planParts(images, limit) {
+  // Only one part at a time is retained, whether it is shared as photos or saved as ZIP.
+  function planParts(images, limit, maxCount = Infinity) {
     const parts = [];
     let current = [];
     let bytes = 0;
     images.forEach((image, index) => {
       const size = Number.isSafeInteger(image.size) && image.size > 0 ? image.size : 20 * MB;
-      if (current.length && bytes + size > limit) { parts.push(current); current = []; bytes = 0; }
+      if (current.length && (current.length >= maxCount || bytes + size > limit)) { parts.push(current); current = []; bytes = 0; }
       current.push(index);
       bytes += size;
     });
@@ -99,7 +100,8 @@ const GalleryDownload = (() => {
           bytes = new Uint8Array(binary.length);
           for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
         }
-        if (bytes.length !== result.size || !bytes.length) throw new Error('Incomplete photo received.');
+        if (bytes.length !== result.size || !bytes.length ||
+            (offset === undefined && image.size > 0 && bytes.length !== image.size)) throw new Error('Incomplete photo received.');
         return bytes;
       } catch (error) {
         if (signal.aborted) throw cancelled();
@@ -141,7 +143,7 @@ const GalleryDownload = (() => {
 
   async function photoReader(url, galleryId, password, image, signal, onProgress, request) {
     if (!Number.isSafeInteger(image.size) || image.size <= WHOLE_FILE_MAX) {
-      return new zip.Uint8ArrayReader(await request(url, galleryId, password, image, signal, onProgress));
+      return request(url, galleryId, password, image, signal, onProgress);
     }
     // A sliding window overlaps network latency, but writes ranges in byte order.
     // Only the actively consumed large photo starts requests; later large photos stay idle.
@@ -173,6 +175,58 @@ const GalleryDownload = (() => {
         if (offset === image.size) controller.close();
       }
     }, { highWaterMark: 0 });
+  }
+
+  // Use the original bytes, never a preview or a filename supplied as a MIME type.
+  function photoFile(parts, image, index) {
+    const header = parts[0].subarray(0, 12);
+    const tag = String.fromCharCode(...header);
+    let ext;
+    if (header[0] === 255 && header[1] === 216 && header[2] === 255) ext = 'jpg';
+    else if (tag.startsWith('\x89PNG\r\n\x1a\n')) ext = 'png';
+    else if (/^GIF8[79]a/.test(tag)) ext = 'gif';
+    else if (tag.startsWith('RIFF') && tag.endsWith('WEBP')) ext = 'webp';
+    else throw new Error('Unsupported photo format. Please contact the photographer.');
+    const base = safeName(image.filename).replace(/\.[^.]+$/, '').slice(0, 100) || 'photo';
+    const name = String(index + 1).padStart(4, '0') + ' - ' + base + '.' + ext;
+    return new File(parts, name, { type: 'image/' + (ext === 'jpg' ? 'jpeg' : ext) });
+  }
+
+  async function prepareFiles({ url, galleryId, password, images, indices, signal, onProgress = () => {} }) {
+    const transfer = new AbortController();
+    const cancel = () => transfer.abort();
+    if (signal.aborted) throw cancelled();
+    signal.addEventListener('abort', cancel, { once: true });
+    const request = requestPool();
+    const files = [];
+    let next = 0, completed = 0;
+    try {
+      await Promise.all(Array.from({ length: Math.min(TRANSFERS, indices.length) }, async () => {
+        while (next < indices.length) {
+          const position = next++;
+          const index = indices[position], image = images[index];
+          if (!image.file_id) throw new Error('Reload this gallery to get the original photos.');
+          const source = await photoReader(url, galleryId, password, image, transfer.signal, onProgress, request);
+          const parts = [];
+          if (source instanceof Uint8Array) parts.push(source);
+          else {
+            const reader = source.getReader();
+            for (;;) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              parts.push(value);
+            }
+          }
+          if (transfer.signal.aborted) throw cancelled();
+          files[position] = photoFile(parts, image, index);
+          onProgress(`Preparing originals · ${++completed} of ${indices.length} ready`);
+        }
+      }));
+      return files;
+    } finally {
+      cancel();
+      signal.removeEventListener('abort', cancel);
+    }
   }
 
   /* save({ url, galleryId, password, images, signal, onProgress, onReady, startPart, partBytes })
@@ -238,7 +292,8 @@ const GalleryDownload = (() => {
           if (result.error) throw result.error;
           // The photo's position in the whole gallery keeps names unique and ordered across parts.
           const name = String(index + 1).padStart(4, '0') + ' - ' + safeName(image.filename);
-          await writer.add(name, result.reader, { signal: transfer.signal });
+          const reader = result.reader instanceof Uint8Array ? new zip.Uint8ArrayReader(result.reader) : result.reader;
+          await writer.add(name, reader, { signal: transfer.signal });
           prefetch(n + 3);
         }
       }
@@ -288,5 +343,5 @@ const GalleryDownload = (() => {
       signal.removeEventListener('abort', cancel);
     }
   }
-  return { save, safeName, planParts };
+  return { save, safeName, planParts, prepareFiles, isMobile };
 })();

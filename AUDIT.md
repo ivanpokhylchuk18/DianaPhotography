@@ -1,4 +1,29 @@
-# Code and security review — October 16, 2026
+# Phone downloads and website review
+
+## Current results
+
+Local tests used simulated Google services and a simulated native share target. All 50 Node checks passed. All 45 browser checks passed in each of desktop Chrome and Playwright WebKit on Windows, including phone-sized layouts.
+
+| Area | Results |
+| --- | --- |
+| Client delivery | Simulated 200 originals in order, verified unique filenames, tested cancellation, reduced batches, failed requests, manual group selection, original fallback and ZIP recovery. Both browsers decoded a real JPEG and PNG prepared through the private gallery flow and verified the file bytes against the source. The browser only shares image files. Progress advances when the visitor confirms. |
+| Photo viewer | Tested gallery and portfolio arrows at desktop and phone widths, keyboard input, simulated swipe, focus return, password visibility and lock. Fixed a WebKit retry issue by requesting a fresh URL for failed legacy previews. Private previews can be retried and missing thumbnails still allow opening originals. |
+| Public pages | All eight pages loaded. Checked mobile navigation, public link targets, service and photo controls, keyboard ratings, submission and approval of reviews, the booking preview and date validation. Fixed a portfolio menu layout inconsistency and delayed online images missing from open categories. Replaced empty policy links with an email contact for questions. No legal policies were supplied. |
+| Booking calendar | Verified the three pinned Flatpickr assets and their integrity hashes. Exercised the real calendar with simulated availability in both engines and the native date fallback without the external library. Bookings are clearly labeled as requests. |
+| Studio | Checked login, sign-out, booking changes, review moderation, client deliveries, uploads, duplicates, failure messages and on-demand password visibility. The updated list endpoint omits gallery passwords. The website also supports older responses that include them. |
+| Local and online assets | All 250 local images passed file verification. The published pages and shared assets matched the previous local release when checked. Public portfolio, review and booked-date endpoints responded successfully. All 48 listed online portfolio photo URLs returned successful JPEG headers. |
+
+## Security and release boundaries
+
+- The local Apps Script checks gallery access and file membership for thumbnails and originals. New client uploads no longer request public link sharing. Public portfolio uploads retain it. The existing deployment needs a separate update for these protections.
+- The spreadsheet UI indicated owner-only sharing. New file sharing can still inherit parent permissions. Historical public links may continue to work outside the gallery until reviewed. No Drive permissions, passwords, online code, deployments, bookings or client data were changed.
+- The existing admin retrieval workflow still uses a readable password column and a legacy SHA-256 hash. Keep the spreadsheet private. A future reset-only workflow and managed identity service would allow retiring readable passwords. The current backend has no dedicated login throttling or comprehensive spam protection. Production quotas and host security headers need independent monitoring.
+- The linked script editor showed the expected original-file response. Only parts of the editor source were available for comparison. The deployed version was not compared line by line. Use [the release checklist](DEPLOYMENT.md) before merging or deploying. No real administrator login, private client requests, live emails or upload tests were performed.
+- Photos cannot be written silently by a website. The [Web Share standard](https://www.w3.org/TR/web-share/) requires user activation. The OS controls the available destinations. The site plans up to 20 images on iOS or 10 on Android, targeting 48 MiB per group, then checks compatibility with the actual files. Large individual files may require the single-photo or ZIP fallback. Test the native menu and final photo count on physical devices.
+
+---
+
+# Historical code and security review — October 16, 2026
 
 Scope: local website and supplied Apps Script. No production token, spreadsheet, Drive folder, hosting configuration or live script was accessed or modified. These are concrete code defects; execution logs were unavailable to identify which caused each historical incident.
 

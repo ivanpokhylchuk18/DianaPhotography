@@ -43,8 +43,9 @@ function setup() {
         const id = 'file-' + nextId++;
         const file = { name: blob.name, description: '', getParents: () => iterator([f]), isTrashed: () => false, getId: () => id, getName: () => file.name, getMimeType: () => blob.type,
           getSize: () => blob.bytes.length, getBlob: () => ({ getBytes: () => blob.bytes }),
+          getThumbnail: () => ({getContentType:()=> 'image/png',getBytes:()=>Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAADElEQVR4nGNgGB4AAADIAAGtQHYiAAAAAElFTkSuQmCC','base64')}),
           getDescription: () => file.description, setDescription: v => { file.description = v; },
-          setSharing: () => { if (sharingFailures-- > 0) throw new Error('Sharing temporarily failed'); } };
+          setSharing: access => { if (sharingFailures-- > 0) throw new Error('Sharing temporarily failed'); file.access=access; } };
         files.push(file); return file;
       } };
     folders.set(id,f); return f;
@@ -79,7 +80,7 @@ test('all page scripts and shared JS parse', () => {
   for (const name of fs.readdirSync('.').filter(n => n.endsWith('.html'))) {
     for (const match of fs.readFileSync(name,'utf8').matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) new vm.Script(match[1], { filename: name });
   }
-  for (const name of ['script.js','upload-client.js','gallery-download.js','apps-script/Code.gs']) new vm.Script(fs.readFileSync(name,'utf8'), { filename: name });
+  for (const name of fs.readdirSync('.').filter(n=>n.endsWith('.js')).concat('apps-script/Code.gs')) new vm.Script(fs.readFileSync(name,'utf8'), { filename: name });
 });
 test('admin authentication fails closed, including null configuration', () => {
   const e = setup(); e.token(null);
@@ -101,10 +102,33 @@ test('same filename with changed bytes remains a different image', () => {
   const e=setup(); e.create('client-one'); const first=upload(e);
   assert.notEqual(upload(e,{file_data:png}).fileId,first.fileId);
 });
-test('sharing failure after Drive write recovers without duplicate', () => {
+test('only portfolio uploads enable link sharing and recover after a failed sharing operation', () => {
   const e=setup(); e.create('client-one'); e.sharingFailures(1);
-  assert.equal(upload(e).success,false); assert.equal(upload(e).duplicate,true);
-  assert.equal(e.admin({action:'admin_list_galleries'}).galleries[0].image_count,1);
+  const result=upload(e);assert.equal(result.success,true);
+  assert.equal(e.context.DriveApp.getFileById(result.fileId).access,undefined);
+  const data={action:'admin_add_gallery',file_data:jpeg,file_name:'p.jpg',category:'weddings'};
+  assert.equal(e.admin(data).success,false);assert.equal(e.admin(data).success,true);
+  assert.equal(e.root.files.length,1);assert.equal(e.root.files[0].access,'link');
+});
+test('private previews enforce gallery membership, password, file status and batch limits', () => {
+  const e=setup();e.create('client-one');e.create('client-two');
+  const one=upload(e),two=upload(e,{gallery_id:'client-two'});
+  const request={action:'gallery_previews',gallery_id:'client-one',password:'a-strong-password',ids:[one.fileId,two.fileId]};
+  assert.equal(e.post({...request,password:'wrong'}).success,false);
+  assert.equal(e.post({...request,ids:Array(9).fill(one.fileId)}).success,false);
+  const result=e.post(request);assert.equal(result.previews[0].type,'image/png');assert.equal(result.previews[1],null);
+  const listing=e.post({...request,action:'get_gallery'});assert.equal(listing.images[0].url,undefined);
+  assert.equal(listing.images[0].private_preview,true);
+  e.context.DriveApp.getFileById(one.fileId).isTrashed=()=>true;
+  assert.deepEqual(e.post(request).previews,[null,null]);
+  assert.deepEqual(e.post({...request,action:'get_gallery'}).images,[]);
+});
+test('gallery listings omit passwords and separate retrieval requires an admin',()=>{
+  const e=setup();e.create('client-one');
+  assert(!JSON.stringify(e.admin({action:'admin_list_galleries'})).includes('a-strong-password'));
+  const req={action:'admin_gallery_password',gallery_id:'client-one'};
+  assert.equal(e.post(req).success,false);assert.equal(e.get(req).success,false);
+  assert.equal(e.admin(req).password,'a-strong-password');
 });
 test('PNG MIME is detected from bytes, not client declarations', () => {
   const e=setup(); e.create('client-one'); assert.equal(upload(e,{file_name:'photo.png',file_data:png,file_type:'image/jpeg'}).success,true);
@@ -251,7 +275,7 @@ test('download API requires password and checks the exact gallery folder', () =>
 function downloadUI(fetch, picker) {
   let downloaded; let clicked=0;
   const context=vm.createContext({zip:require('../vendor/zip-core-2.24.0.min.js'),window:picker?{showSaveFilePicker:picker}:{},
-    WritableStream,ReadableStream,AbortController,DOMException,Uint8Array,atob,fetch,
+    WritableStream,ReadableStream,AbortController,DOMException,Uint8Array,File,atob,fetch,
     setTimeout:(fn,ms)=>ms===60000?0:setTimeout(fn,ms),clearTimeout,
     URL:{createObjectURL:blob=>{downloaded=blob;return'blob:test';},revokeObjectURL(){}},
     document:{body:{appendChild(){}},createElement:()=>({click(){clicked++;},remove(){}})} });
@@ -290,6 +314,20 @@ test('large original is reconstructed from bounded chunks with identical ZIP byt
   assert.deepEqual(offsets,[0,4*1024*1024,8*1024*1024]);
   const z=require('../vendor/zip-core-2.24.0.min.js');const reader=new z.ZipReader(new z.BlobReader(e.blob()));
   const [entry]=await reader.getEntries();assert.deepEqual(Buffer.from(await entry.getData(new z.Uint8ArrayWriter(),{useWebWorkers:false})),bytes);await reader.close();
+});
+test('phone files recreate ranged and whole originals with correct formats and safe names',async()=>{
+  const bytes=Buffer.alloc(9*1024*1024+7,20);bytes.set([255,216,255]);bytes[4*1024*1024]=13;
+  const e=downloadUI(async(_,opts)=>{
+    const {offset}=JSON.parse(opts.body);
+    const part=offset===undefined?Buffer.from(png,'base64'):bytes.subarray(offset,offset+4*1024*1024);
+    return {ok:true,json:async()=>({success:true,file_data:part.toString('base64'),size:part.length,total_size:bytes.length,offset})};
+  });
+  const images=[{file_id:'1',filename:'../one.png',size:bytes.length},{file_id:'2',filename:'wrong.jpg',size:11}];
+  const files=await e.context.downloader.prepareFiles({...downloadOptions(),images,indices:[0,1]});
+  assert.deepEqual(Buffer.from(await files[0].arrayBuffer()),bytes);assert.equal(files[0].type,'image/jpeg');
+  assert(!files[0].name.includes('/'));assert(files[0].name.endsWith('.jpg'));
+  assert.equal(files[1].type,'image/png');assert(files[1].name.endsWith('.png'));
+  assert.deepEqual(Buffer.from(await files[1].arrayBuffer()),Buffer.from(png,'base64'));
 });
 test('range mismatch cannot produce a corrupted or partial ZIP', async () => {
   const e=downloadUI(async()=>({ok:true,json:async()=>({success:true,file_data:jpeg,size:8,total_size:9*1024*1024,offset:1})}));

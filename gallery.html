@@ -36,8 +36,24 @@
 
     /* Protected Gallery Content View */
     #galleryView { display: none; }
-    .gallery-downloads { text-align: center; margin: 25px 0; }
-    .gallery-downloads button { width: auto; margin: 6px; }
+    #lockGallery { display: block; width: auto; margin: 20px auto 0; background: transparent; color: var(--text-main); text-decoration: underline; }
+    .gallery-downloads { max-width: 620px; margin: 24px auto; font-size: 14px; text-align: center; }
+    .gallery-downloads [hidden] { display: none; }
+    .gallery-downloads button { width: auto; min-height: 46px; max-width: 100%; margin: 6px 0; }
+    #phoneSave { padding: 22px; background: white; border: 1px solid var(--border-color); margin-bottom: 14px; }
+    #phoneSave h2 { font: 24px Georgia, serif; margin-bottom: 8px; }
+    #phoneSave button { width: 100%; padding: 14px; text-transform: none; letter-spacing: .3px; font-size: 16px; transition: none; }
+    #phoneSave .secondary { color: var(--text-main); border: 1px solid #b8ab99; background: white; }
+    #phoneSave select { max-width: 100%; padding: 10px; background: white; font: inherit; font-size: 16px; color: inherit; border: 1px solid #b8ab99; }
+    #phoneSave label { margin: 16px 0 4px; }
+    #phoneStatus { margin: 12px 0; overflow-wrap: anywhere; }
+    #phoneStatus.error { color: #902223; }
+    #phoneSave progress { width: 100%; accent-color: #796040; }
+    #phoneFallback { max-width: 100%; max-height: 45vh; }
+    #phoneSave:not([hidden]) ~ #downloadAllBtn { background: transparent; color: var(--text-main); border: 1px solid #b8ab99; }
+    .gallery-downloads details { margin-top: 10px; }
+    .gallery-downloads summary { cursor: pointer; text-decoration: underline; }
+    .gallery-downloads details p { margin: 8px 0; }
     button:disabled { opacity: .55; cursor: wait; }
     #downloadStatus { margin-top: 12px; font-size: 14px; overflow-wrap: anywhere; }
     .gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 25px; margin-top: 40px; }
@@ -52,16 +68,23 @@
     .lightbox-img { max-width: 90vw; max-height: 85vh; object-fit: contain; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
     .lightbox-close { position: absolute; top: 25px; right: 30px; color: #fff; font-size: 35px; cursor: pointer; background: transparent; border: none; width: auto; padding: 0; }
     .lightbox-close:hover { color: var(--accent-gold); }
+    .photo-notice { position: absolute; top: 24px; max-width: 60%; color: white; text-align: center; background: #222; }
+    .gallery-item .preview-missing { display: grid; height: 100%; place-items: center; padding: 12px; text-align: center; }
 
     @media(max-width: 768px) {
       body { padding: 20px 10px; }
       .gallery-grid { grid-template-columns: 1fr; gap: 15px; }
+      #authGate { margin: 40px auto; padding: 26px; }
+      #galleryPass { font-size: 16px; }
+      header { margin-bottom: 22px; }
+      header h1 { font-size: 23px; overflow-wrap: anywhere; }
+      header p { letter-spacing: 2px; }
     }
   </style>
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow">
   <link rel="stylesheet" href="ui-controls.css?v=20261025-side-arrows">
-  <script src="ui-controls.js?v=20261025-side-arrows" defer></script>
+  <script src="ui-controls.js?v=private-viewer-1" defer></script>
 </head>
 <body>
 
@@ -74,9 +97,9 @@
   <!-- Password Entry Gate -->
   <div id="authGate">
     <label for="galleryPass">Enter Access Password</label>
-    <input type="password" id="galleryPass" placeholder="••••••••••••">
+    <input type="password" id="galleryPass" maxlength="256" autocomplete="current-password" placeholder="••••••••••••">
     <button id="unlockBtn">View Protected Gallery</button>
-    <div id="gateMsg" class="msg"></div>
+    <div id="gateMsg" class="msg" role="status"></div>
   </div>
 
   <!-- Protected Visual Assets View -->
@@ -84,12 +107,32 @@
     <div id="photoLoadStatus" class="msg" role="status" aria-live="polite" aria-atomic="true"></div>
     <button id="retryPhotosBtn" type="button" hidden>Retry photos that did not load</button>
     <div class="gallery-downloads">
-      <button id="downloadAllBtn" type="button" disabled>Download all photos</button>
+      <section id="phoneSave" hidden aria-labelledby="phoneTitle">
+        <h2 id="phoneTitle">Save to Photos</h2>
+        <p id="phoneHint"></p>
+        <label for="phoneGroup">Choose a group</label>
+        <select id="phoneGroup"></select>
+        <p id="phoneStatus" role="status" aria-live="polite" aria-atomic="true"></p>
+        <progress id="phoneProgress" aria-label="Photos you’ve confirmed" hidden></progress>
+        <img id="phoneFallback" alt="Original photo to save" hidden>
+        <button id="phoneAction" type="button">Prepare photos</button>
+        <button id="phoneConfirm" type="button" hidden></button>
+        <button id="phoneSmaller" type="button" class="secondary" hidden>Try a smaller group</button>
+        <button id="phoneCancel" type="button" class="secondary" hidden>Cancel preparation</button>
+      </section>
+      <button id="downloadAllBtn" type="button" disabled>Download all as ZIP</button>
       <button id="cancelDownloadBtn" type="button" hidden>Cancel download</button>
-      <p>Save the complete collection as a ZIP, in original quality. On phones and some browsers it arrives in several smaller parts.</p>
+      <p>A ZIP saves the originals to Files or Downloads. Large galleries may come in parts.</p>
+      <details id="phoneHelp" hidden>
+        <summary>How do I save photos on my phone?</summary>
+        <p>On iPhone, open this link in Safari. Prepare a group, open the share menu and scroll down to Save Images. Check Photos before moving on.</p>
+        <p>On Android, open the link in Chrome and choose a photos app in the share menu if available.</p>
+        <p>If your browser only offers ZIP, open it in Files or Downloads and extract it. On iPhone, open the new folder, tap More (…), Select, Select All, then Share and Save Images. On Android, move the extracted photos to Pictures if they don’t appear in your gallery.</p>
+      </details>
       <p id="downloadStatus" class="msg" role="status" aria-live="polite" aria-atomic="true" tabindex="-1"></p>
       <a id="saveZipLink" hidden>Save your ZIP</a>
       <button id="nextPartBtn" type="button" hidden></button>
+      <button id="lockGallery" type="button">Lock gallery</button>
     </div>
     <div class="gallery-grid" id="photoGrid"></div>
   </div>
@@ -102,7 +145,8 @@
 </div>
 
 <script src="vendor/zip-core-2.24.0.min.js"></script>
-<script src="gallery-download.js?v=20261021-parallel-ranges"></script>
+<script src="gallery-download.js?v=original-files-2"></script>
+<script src="gallery-photos.js?v=2"></script>
 <script>
   // ⚠️ IMPORTANT: Replace this URL with the EXACT same URL used in your admin.html
   const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxGN_ZBZvWYh16bD8NF0vKJvmt7cGy_Ko8aSSJgr58K1RyxZQS4mv_Fd9D4DNbxyXx8/exec";
@@ -114,6 +158,7 @@
   let downloadController = null;
   let readyZipUrl = null;
   let resumePart = 1; // after a failed multi-part download, restart from this part
+  let phoneSaver;
 
   document.addEventListener("DOMContentLoaded", () => {
     if (!galleryId) {
@@ -123,6 +168,7 @@
       return;
     }
     document.getElementById("unlockBtn").addEventListener("click", unlockGallery);
+    document.getElementById("lockGallery").addEventListener("click", () => window.location.reload());
     document.getElementById('downloadAllBtn').addEventListener('click', downloadAllPhotos);
     document.getElementById('cancelDownloadBtn').addEventListener('click', () => downloadController?.abort());
     document.getElementById("galleryPass").addEventListener("keypress", (e) => {
@@ -172,6 +218,11 @@
 
         if (res.images && res.images.length > 0) {
           renderPhotos(res.images);
+          if (typeof GalleryPhotos !== 'undefined' && typeof GalleryDownload !== 'undefined') {
+            phoneSaver = GalleryPhotos.setup({ url: APPS_SCRIPT_URL, galleryId, password, images: galleryImages });
+          } else {
+            document.getElementById('phoneHelp').hidden = false;
+          }
         } else {
           document.getElementById("photoGrid").innerHTML = `<p style="grid-column:1/-1; text-align:center;">No images have been added to this gallery yet. Please contact your photographer.</p>`;
         }
@@ -205,7 +256,7 @@
 
       img.alt = imgObj.filename || "Client gallery image";
       // Grid tiles use the resized thumbnail; the lightbox and the ZIP still use the original.
-      records.push({ img, url: imgObj.thumb_url || imgObj.url, name: img.alt, state: 'pending' });
+      records.push({ img, item, photo: imgObj, url: imgObj.thumb_url || imgObj.url, name: img.alt, state: 'pending' });
       item.appendChild(img);
       grid.appendChild(item);
     });
@@ -222,13 +273,70 @@
     async function loadPending() {
       retry.hidden = true;
       const pending = records.filter(record => record.state !== 'loaded');
-      pending.forEach(record => { record.state = 'pending'; });
+      pending.forEach(record => {
+        if (record.state === 'failed') {
+          record.img.removeAttribute('src');
+          // WebKit can keep a failed image response for the same URL.
+          if (!record.photo.private_preview && record.url) {
+            const fresh = new URL(record.url, location.href);
+            fresh.searchParams.set('retry', Date.now());
+            record.url = fresh.href;
+          }
+        }
+        record.state = 'pending';
+      });
       update();
       let next = 0;
+      const privateRecords = pending.filter(record => record.photo.private_preview);
+      const direct = pending.filter(record => !record.photo.private_preview);
+      // Group thumbnail requests to avoid a separate Apps Script start per image.
+      async function previews() {
+        while (next < privateRecords.length) {
+          const batch = privateRecords.slice(next, next + 8);
+          next += 8;
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 90000);
+          let previews = [];
+          try {
+            const response = await fetch(APPS_SCRIPT_URL, {
+              method: 'POST', headers: { 'Content-Type': 'text/plain' }, signal: controller.signal,
+              body: JSON.stringify({action:'gallery_previews', gallery_id:galleryId, password:galleryPassword,
+                ids:batch.map(record => record.photo.file_id)})
+            });
+            const result = await response.json();
+            if (result.success && Array.isArray(result.previews)) previews = result.previews;
+          } catch (_) { /* Allow a retry or direct opening of the original. */ }
+          finally { clearTimeout(timer); }
+          await Promise.all(batch.map(async (record, i) => {
+            const preview = previews[i];
+            record.item.querySelector('.preview-missing')?.remove();
+            if (preview && /^image\/(jpeg|png|webp|gif)$/.test(preview.type)) {
+              record.img.src = 'data:' + preview.type + ';base64,' + preview.data;
+              try {
+                await record.img.decode();
+                record.state = 'loaded';
+                record.img.hidden = false;
+                record.img.style.opacity = '1';
+                update();
+                return;
+              } catch (_) { /* Invalid preview. */ }
+            }
+            record.img.hidden = true;
+            record.state = 'failed';
+            const label = document.createElement('span');
+            label.className = 'preview-missing';
+            label.textContent = record.name + ' · Tap to open original';
+            record.item.append(label);
+            update();
+          }));
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(2, Math.ceil(privateRecords.length / 8)) }, previews));
+      next = 0;
       // Load the whole collection, including photos below the fold, with bounded concurrency.
-      await Promise.all(Array.from({ length: Math.min(4, pending.length) }, async () => {
-        while (next < pending.length) {
-          const record = pending[next++];
+      await Promise.all(Array.from({ length: Math.min(4, direct.length) }, async () => {
+        while (next < direct.length) {
+          const record = direct[next++];
           await new Promise(resolve => {
             let settled = false;
             const finish = success => {
@@ -253,7 +361,8 @@
   }
 
   async function downloadAllPhotos() {
-    if (downloadController || !galleryImages.length) return;
+    if (downloadController || phoneSaver?.busy() || !galleryImages.length) return;
+    phoneSaver?.pause();
     downloadController = new AbortController();
     const button = document.getElementById('downloadAllBtn');
     const cancel = document.getElementById('cancelDownloadBtn');
@@ -319,9 +428,10 @@
       status.textContent = aborted
         ? 'Download cancelled. You can start again anytime.'
         : 'Download did not finish: ' + error.message + (resumePart > 1 ? ` ${resumePart === 2 ? 'Part 1 is' : `Parts 1–${resumePart - 1} are`} already saved; retry continues from part ${resumePart}.` : ' Please try again.');
-      button.textContent = aborted ? 'Download all photos' : (resumePart > 1 ? `Retry from part ${resumePart}` : 'Retry ZIP download');
+      button.textContent = aborted ? 'Download all as ZIP' : (resumePart > 1 ? `Retry from part ${resumePart}` : 'Retry ZIP download');
     } finally {
       downloadController = null; button.disabled = false; cancel.hidden = true;
+      phoneSaver?.resume();
       nextBtn.hidden = true; nextBtn.onclick = null;
       status.setAttribute('aria-busy', 'false');
       status.focus({ preventScroll: true });
@@ -329,7 +439,10 @@
     }
   }
   window.addEventListener('beforeunload', event => {
-    if (downloadController) { event.preventDefault(); event.returnValue = ''; }
+    if (downloadController || phoneSaver?.busy()) { event.preventDefault(); event.returnValue = ''; }
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted && galleryPassword) window.location.reload();
   });
 
   function showMsg(type, text) {
@@ -340,8 +453,15 @@
 
   let galleryViewer;
   function openLightbox(index) {
-    galleryViewer ||= SiteUI.photoViewer(document.getElementById('lightbox'), document.getElementById('lightboxImg'));
-    galleryViewer.open(galleryImages.map(photo => ({url: photo.url, caption: photo.filename})), index);
+    galleryViewer ||= SiteUI.photoViewer(document.getElementById('lightbox'), document.getElementById('lightboxImg'), null,
+      async (position, signal) => (await GalleryDownload.prepareFiles({
+        url: APPS_SCRIPT_URL, galleryId, password: galleryPassword, images: galleryImages, indices: [position], signal
+      }))[0]);
+    const tiles = document.querySelectorAll('#photoGrid img');
+    galleryViewer.open(galleryImages.map((photo, i) => ({
+      url: photo.private_preview ? tiles[i]?.getAttribute('src') : photo.url,
+      caption: photo.filename, private_preview: photo.private_preview
+    })), index);
   }
   function closeLightbox() { galleryViewer?.close(); }
 

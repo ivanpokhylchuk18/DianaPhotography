@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" href="images/logo.png" type="image/x-icon" />
   <title>Studio Control Centre — Diana Obermeyer Photography</title>
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
   <style>
     :root {
       --bg-color: #FAF7F4;
@@ -74,9 +76,19 @@
     .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px; }
     .close-modal { width: auto; background: transparent; color: var(--text-muted); font-size: 28px; padding: 0; border: none; cursor: pointer; }
     @media(max-width:768px) { .stats-grid { grid-template-columns: 1fr; } .booking-toolbar { flex-direction: column; } .tabs { flex-direction: column; } }
+    @media(max-width:768px) {
+      body { padding: 16px 10px; }
+      header { margin-bottom: 20px; }
+      header h1 { font-size: 24px; }
+      #authGate { padding: 22px; margin: 40px auto; }
+      .panel, .modal { padding: 18px; overflow-wrap: anywhere; }
+      #galleryPanel .booking-toolbar { grid-template-columns: minmax(0,1fr) !important; }
+      input, select, textarea { font-size: 16px; }
+      .tabs { gap: 4px; margin-bottom: 12px; }
+    }
   </style>
   <link rel="stylesheet" href="ui-controls.css?v=20261025-side-arrows">
-  <script src="ui-controls.js?v=20261025-side-arrows" defer></script>
+  <script src="ui-controls.js?v=private-viewer-1" defer></script>
 </head>
 <body>
 <div class="container">
@@ -86,7 +98,7 @@
     <label for="gateToken">Enter Private Dashboard Password</label>
     <input type="password" id="gateToken" placeholder="••••••••••••">
     <button id="loginBtn" onclick="attemptLogin()">Verify Password</button>
-    <div id="gateMsg" class="msg"></div>
+    <div id="gateMsg" class="msg" role="status"></div>
   </div>
 
   <div id="dashboard">
@@ -95,6 +107,7 @@
       <button class="tab-btn" onclick="switchTab('galleryPanel', this)">Portfolio Manager</button>
       <button class="tab-btn" onclick="switchTab('clientGalleriesPanel', this)">Client Galleries</button>
       <button class="tab-btn" onclick="switchTab('clientPanel', this)">Client Deliveries</button>
+      <button class="tab-btn" type="button" id="signOut">Sign out</button>
     </div>
 
     <div id="bookingsPanel" class="panel active">
@@ -291,8 +304,15 @@ async function attemptLogin() {
 }
 }
 document.getElementById("gateToken").addEventListener("keypress", (e) => { if (e.key === "Enter") attemptLogin(); });
+document.getElementById('signOut').addEventListener('click', () => {
+  if (clientUploading || portfolioUploading) return alert('Please wait until uploads finish.');
+  adminToken = '';
+  window.location.reload();
+});
+window.addEventListener('pageshow', event => { if (event.persisted && adminToken) window.location.reload(); });
 
 function switchTab(panelId, btn) {
+  document.querySelectorAll('[data-reveal-password]').forEach(button => button.hidePassword());
   document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
   document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
   document.getElementById(panelId).classList.add("active");
@@ -561,7 +581,6 @@ function renderGalleries(galleries) {
 
     const galleryId = String(g.id || "");
     const clientName = String(g.client_name || "—");
-    const password = String(g.password || "N/A");
     const imageCount = Number(g.image_count) || 0;
 
     const link =
@@ -580,17 +599,8 @@ function renderGalleries(galleries) {
       </td>
 
       <td>
-        <code style="
-          background:#FAF7F4;
-          border:1px solid var(--border-color);
-          padding:4px 8px;
-          font-family:monospace;
-          font-size:13px;
-          font-weight:bold;
-          color:#B8976A;
-        ">
-          ${escapeHtml(password)}
-        </code>
+        <code data-password-value></code>
+        <button type="button" class="action-btn" data-reveal-password>Show password</button>
       </td>
 
       <td>
@@ -622,6 +632,33 @@ function renderGalleries(galleries) {
 
     `;
 
+    const reveal = tr.querySelector('[data-reveal-password]');
+    const value = tr.querySelector('[data-password-value]');
+    let timer, requestId = 0;
+    reveal.hidePassword = () => {
+      requestId++;
+      clearTimeout(timer);
+      value.textContent = '';
+      reveal.textContent = 'Show password';
+      reveal.disabled = false;
+    };
+    reveal.addEventListener('click', async () => {
+      if (value.textContent) return reveal.hidePassword();
+      const id = ++requestId;
+      reveal.disabled = true;
+      try {
+        // Older deployments supplied all passwords in the gallery list.
+        const result = g.password ? g : await UploadClient.post(GOOGLE_SCRIPT_URL, {
+          action: 'admin_gallery_password', gallery_id: galleryId, token: adminToken
+        });
+        if (id !== requestId) return;
+        value.textContent = result.password;
+        reveal.textContent = 'Hide password';
+        timer = setTimeout(reveal.hidePassword, 30000);
+      } catch (_) {
+        if (id === requestId) alert('Could not retrieve the password. Try again.');
+      } finally { if (id === requestId) reveal.disabled = false; }
+    });
     tr.querySelector('[data-gallery-edit]').addEventListener('click', () => editGallery(galleryId));
     tbody.appendChild(tr);
 
@@ -632,9 +669,9 @@ document.getElementById('newGalleryBtn')?.addEventListener('click', () => {
   if (clientUploading) return;
   const modal = document.getElementById('galleryModal');
   document.getElementById('galleryModalContent').innerHTML = `
-    <label>Gallery ID (Unique slug lowercase/dashed, e.g. "smith-wedding")</label><input id="galId" placeholder="e.g. jensen-editorial">
-    <label>Client Reference Name</label><input id="galClientName" placeholder="e.g., Emily & James Jensen">
-    <label>Client Access Password (at least 12 characters)</label><input type="password" id="galPassword" autocomplete="new-password" minlength="12" placeholder="Use a long, unique password">
+    <label for="galId">Gallery ID (lowercase letters, digits and dashes)</label><input id="galId" maxlength="160" placeholder="e.g. jensen-editorial">
+    <label for="galClientName">Client Reference Name</label><input id="galClientName" maxlength="200" placeholder="e.g., Emily & James Jensen">
+    <label for="galPassword">Client Access Password (at least 12 characters)</label><input type="password" id="galPassword" autocomplete="new-password" minlength="12" maxlength="256" placeholder="Use a long, unique password">
     <button id="createGalleryButton" onclick="createGallery()">Create Gallery</button>
   `;
   modal.classList.add('active');
@@ -646,7 +683,7 @@ async function createGallery() {
   const id = document.getElementById('galId').value.trim();
   const pass = document.getElementById('galPassword').value.trim();
   const client = document.getElementById('galClientName').value.trim();
-  if (!id || !pass) return alert('Gallery ID and secure token strings are required.');
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) return alert('Enter a gallery ID like smith-wedding using lowercase letters, digits and single dashes.');
   if (pass.length < 12) return alert('Use a password of at least 12 characters.');
   button.disabled = true;
   try {
@@ -735,6 +772,7 @@ async function uploadToGallery(galleryId) {
 function closeGalleryModal() {
   if (clientUploading) return alert('Please keep the upload window open until the batch finishes.');
   document.getElementById('galleryModal').classList.remove('active');
+  document.getElementById('galleryModalContent').textContent = '';
 }
 window.addEventListener('beforeunload', event => {
   if (clientUploading || portfolioUploading) { event.preventDefault(); event.returnValue = ''; }

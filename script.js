@@ -23,11 +23,14 @@ document.addEventListener('DOMContentLoaded', () => {
   function openMenu() {
     hamburger.classList.add('open');
     hamburger.setAttribute('aria-expanded', 'true');
+    mobileMenu.inert = false;
     mobileMenu.classList.add('open');
     mobileMenu.setAttribute('aria-hidden', 'false');
     document.body.style.overflow = 'hidden';
   }
   function closeMenu() {
+    if (mobileMenu.contains(document.activeElement)) hamburger.focus();
+    mobileMenu.inert = true;
     hamburger.classList.remove('open');
     hamburger.setAttribute('aria-expanded', 'false');
     mobileMenu.classList.remove('open');
@@ -35,6 +38,11 @@ document.addEventListener('DOMContentLoaded', () => {
     document.body.style.overflow = '';
   }
   if (hamburger && mobileMenu) {
+    mobileMenu.inert = true;
+    hamburger.setAttribute('aria-controls', mobileMenu.id);
+    window.addEventListener('resize', () => {
+      if (mobileMenu.classList.contains('open') && !hamburger.offsetWidth) closeMenu();
+    });
     hamburger.addEventListener('click', () => { mobileMenu.classList.contains('open') ? closeMenu() : openMenu(); });
     mobileLinks.forEach(link => link.addEventListener('click', closeMenu));
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && mobileMenu.classList.contains('open')) { closeMenu(); hamburger.focus(); } });
@@ -144,7 +152,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const navLinks = document.querySelectorAll('.nav-links a:not(.nav-cta)');
   navLinks.forEach((link) => { if (link.getAttribute('href') === currentPath || (currentPath === '' && link.getAttribute('href') === 'index.html')) link.classList.add('active'); });
 
-  // --- 10. BOOKING WIZARD (unchanged) ---
+  // --- 10. BOOKING WIZARD ---
   const contactForm = document.getElementById('contactForm');
   if (contactForm) {
     const step1 = document.getElementById('wizard-step-1');
@@ -162,35 +170,44 @@ document.addEventListener('DOMContentLoaded', () => {
     const prevBtn3 = document.getElementById('prevBtn-3');
     const heading2 = document.getElementById('step-2-heading');
     const previewContainer = document.getElementById('preview-container');
-    let customCalendarInstance = null;
     let unavailableDates = [];
     const dateInput = document.getElementById('preferred_date');
-    dateInput.addEventListener('input', () => dateInput.setCustomValidity(
-      unavailableDates.includes(dateInput.value) ? 'Please choose an available date.' : ''
-    ));
+    const availability = document.getElementById('availability');
+    const today = new Date();
+    const minimum = [today.getFullYear(), String(today.getMonth()+1).padStart(2,'0'), String(today.getDate()).padStart(2,'0')].join('-');
+    dateInput.min = minimum;
+    function validDate() {
+      const error = !dateInput.value || dateInput.value < minimum || unavailableDates.includes(dateInput.value);
+      dateInput.setCustomValidity(error ? 'Please choose an available date.' : '');
+      dateInput.setAttribute('aria-invalid', String(error));
+      document.getElementById('dateError').hidden = !error;
+      return !error;
+    }
+    dateInput.addEventListener('input', validDate);
 
     function initializePremiumCalendar(disabledDatesArray = []) {
       unavailableDates = Array.isArray(disabledDatesArray) ? disabledDatesArray : [];
-      if (typeof flatpickr !== 'undefined') {
-        customCalendarInstance = flatpickr("#preferred_date", {
+      if (typeof flatpickr === 'function') {
+        dateInput.type = 'text';
+        flatpickr("#preferred_date", {
           dateFormat: "Y-m-d", minDate: "today", disable: unavailableDates,
           locale: { firstDayOfWeek: 1 },
-          onChange: function() { dateInput.dispatchEvent(new Event('input')); }
+          onChange: validDate
         });
-      } else {
-        dateInput.type = 'date';
-        const today = new Date();
-        dateInput.min = [today.getFullYear(), String(today.getMonth()+1).padStart(2,'0'), String(today.getDate()).padStart(2,'0')].join('-');
       }
-      dateInput.dispatchEvent(new Event('input'));
+      if (dateInput.value) validDate();
     }
     async function fetchStudioAvailability() {
       try {
-        const response = await fetch(APPS_SCRIPT_URL);
+        const response = await fetch(APPS_SCRIPT_URL + '?action=booked_dates');
         const data = await response.json();
-        if (data.success && data.bookedDates) { initializePremiumCalendar(data.bookedDates); }
-        else { initializePremiumCalendar([]); }
-      } catch (err) { initializePremiumCalendar([]); }
+        if (!data.success || !Array.isArray(data.bookedDates)) throw new Error('Availability unavailable');
+        availability.textContent = 'Diana will confirm your date by email.';
+        initializePremiumCalendar(data.bookedDates);
+      } catch (err) {
+        availability.textContent = 'We couldn’t check the calendar. You can still request a date and Diana will confirm availability.';
+        dateInput.type = 'date';
+      }
     }
     fetchStudioAvailability();
 
@@ -207,10 +224,11 @@ document.addEventListener('DOMContentLoaded', () => {
     prevBtn2.addEventListener('click', () => goToStep(1));
     prevBtn3.addEventListener('click', () => goToStep(2));
     nextBtn2.addEventListener('click', () => {
-      const inputs = step2.querySelectorAll('input[required], textarea[required]');
-      let allValid = true;
-      inputs.forEach(input => { if (!input.checkValidity()) { input.reportValidity(); allValid = false; } });
-      if (allValid) { generatePreview(); goToStep(3); }
+      const dateOK = validDate();
+      if (!contactForm.reportValidity()) return;
+      if (!dateOK) { dateInput.focus(); return; }
+      generatePreview();
+      goToStep(3);
     });
     function goToStep(stepNum) {
       step1.classList.remove('active'); step2.classList.remove('active'); step3.classList.remove('active');
@@ -219,6 +237,9 @@ document.addEventListener('DOMContentLoaded', () => {
       if (stepNum === 1) { step1.classList.add('active'); badge1.style.color = 'var(--gold)'; badge1.style.fontWeight = '600'; badge1.style.borderBottom = '2px solid var(--gold)'; badge1.style.opacity = '1'; }
       else if (stepNum === 2) { step2.classList.add('active'); badge2.style.color = 'var(--gold)'; badge2.style.fontWeight = '600'; badge2.style.borderBottom = '2px solid var(--gold)'; badge2.style.opacity = '1'; }
       else if (stepNum === 3) { step3.classList.add('active'); badge3.style.color = 'var(--gold)'; badge3.style.fontWeight = '600'; badge3.style.borderBottom = '2px solid var(--gold)'; badge3.style.opacity = '1'; }
+      const step = [step1, step2, step3][stepNum - 1];
+      step.querySelector('button, input, textarea').focus({ preventScroll: true });
+      step.scrollIntoView({ block: 'start', behavior: prefersReducedMotion ? 'instant' : 'smooth' });
     }
     function generatePreview() {
       const formData = new FormData(contactForm);
@@ -226,10 +247,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     contactForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (step2.classList.contains('active')) { nextBtn2.click(); return; }
+      if (!step3.classList.contains('active') || !sessionInput.value) return;
+      if (!validDate()) { goToStep(2); return; }
       const submitBtn = document.getElementById('submitBtn');
       if (submitBtn.disabled) return;
-      submitBtn.textContent = 'Securing Your Date...';
+      submitBtn.textContent = 'Sending your request…';
       submitBtn.disabled = true;
+      prevBtn3.disabled = true;
       const formData = new FormData(contactForm);
       const payload = {
         name: formData.get('name'), email: formData.get('email'), phone: formData.get('phone'),
@@ -251,6 +276,7 @@ document.addEventListener('DOMContentLoaded', () => {
         alert(`Submission issue: ${err.message}. Please email dianaobermeyerphotography@gmail.com directly.`);
         submitBtn.textContent = 'Submit Booking Request';
         submitBtn.disabled = false;
+        prevBtn3.disabled = false;
       }
     });
   }
@@ -264,6 +290,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (folderGrid && imageGrid) {
     let allImages = [];
     let currentCategory = null;
+    let currentTitle = '';
     const localPortfolioImages = [
       { photo_url: "images/Weddings%20Portraits-20260822T183305Z-1-001/Weddings%20Portraits/IMG_2843.jpg", category: "weddings", alt_text: "Wedding celebration", caption: "Weddings" },
       { photo_url: "images/Weddings%20Portraits-20260822T183305Z-1-001/Weddings%20Portraits/IMG_3205.jpg", category: "weddings", alt_text: "Wedding portrait", caption: "Weddings" },
@@ -288,6 +315,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (data.success && Array.isArray(data.data) && data.data.length) {
           allImages = [...localPortfolioImages, ...data.data];
           renderPortfolioFolders();
+          if (currentCategory) renderImageGrid(allImages.filter(img => (img.category || 'uncategorized') === currentCategory), currentTitle);
         }
       } catch(e) {
         console.error(e);
@@ -319,6 +347,11 @@ document.addEventListener('DOMContentLoaded', () => {
       for (const [cat, images] of Object.entries(categories)) {
         const card = document.createElement('div');
         card.className = 'portfolio-folder-card';
+        card.tabIndex = 0;
+        card.setAttribute('role', 'button');
+        card.addEventListener('keydown', e => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); card.click(); }
+        });
         card.innerHTML = `
           <img class="portfolio-folder-cover" src="${escapeHtml(images[0].photo_url)}" alt="${escapeHtml(categoryTitles[cat] || cat)} collection cover" loading="lazy">
           <h3>${escapeHtml(categoryTitles[cat] || cat)}</h3>
@@ -331,13 +364,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function showCategoryImages(category, displayName) {
       currentCategory = category;
+      currentTitle = displayName;
       const filtered = allImages.filter(img => (img.category || 'uncategorized') === category);
       renderImageGrid(filtered, displayName);
       folderGrid.style.display = 'none';
       imageGrid.style.display = 'grid';
       folderBackRow.style.display = 'block';
       // Scroll to top of grid
-      imageGrid.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      backBtn?.focus({ preventScroll: true });
+      folderBackRow.scrollIntoView({ behavior: prefersReducedMotion ? 'instant' : 'smooth', block: 'start' });
     }
 
     function renderImageGrid(images, categoryName) {
@@ -370,9 +405,9 @@ document.addEventListener('DOMContentLoaded', () => {
       folderGrid.style.display = 'grid';
       imageGrid.style.display = 'none';
       folderBackRow.style.display = 'none';
+      const previous = [...folderGrid.children].find(card => card.querySelector('h3')?.textContent === currentTitle);
       currentCategory = null;
-      // Optionally re-render folders in case data changed
-      loadPortfolioFolders();
+      previous?.focus();
     }
 
     if (backBtn) backBtn.addEventListener('click', resetToFolderView);
