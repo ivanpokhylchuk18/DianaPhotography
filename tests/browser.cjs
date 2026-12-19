@@ -39,12 +39,12 @@ let failures=0;
       catch(error){failures++;console.error('FAIL '+name+': '+error.message);}
       finally{await page.close();}
     }
-    async function mobileGallery(page, count, platform='iPhone', mode='normal') {
+    async function mobileGallery(page, count, platform='iPhone', mode='normal', size=8) {
       await page.setViewportSize({width:375,height:812});
       await page.addInitScript(({platform,mode})=>{
         Object.defineProperty(navigator,'userAgent',{value:platform});
         window.shares=[];
-        navigator.canShare=({files})=>mode!=='unsupported' && files.length<=10;
+        navigator.canShare=({files})=>mode!=='unsupported' && files.length<=(mode==='limited'?14:platform==='Android'?10:20);
         navigator.share=async payload=>{
           if(!navigator.userActivation.isActive || Object.keys(payload).join()!=='files') throw Error('Invalid share');
           if(mode==='cancel') { mode='normal'; throw new DOMException('Cancelled','AbortError'); }
@@ -58,7 +58,7 @@ let failures=0;
       await page.route('https://script.google.com/**',async route=>{
         const body=route.request().postDataJSON();
         if(body.action==='get_gallery') return route.fulfill({json:{success:true,images:Array.from({length:count},(_,i)=>({
-          file_id:String(i), filename:'same.jpg',size:8,url:'https://preview.test/thumb'
+          file_id:String(i), filename:'same.jpg',size,url:'https://preview.test/thumb'
         }))}});
         const id=Number(body.file_id);ids.push(id);
         const original=Buffer.from(photo);original[7]=id;
@@ -74,7 +74,7 @@ let failures=0;
       const ids=await mobileGallery(page,200);
       const action=page.locator('#phoneAction'),confirm=page.locator('#phoneConfirm');
       await action.click();
-      for(let part=0;part<20;part++) {
+      for(let part=0;part<10;part++) {
         await action.filter({hasText:'Open share menu'}).click({timeout:5000});
         await confirm.waitFor({timeout:4000});
         if(part===0) {
@@ -85,10 +85,50 @@ let failures=0;
         await confirm.click();
       }
       assert.match(await page.locator('#phoneStatus').innerText(),/confirmed 200 of 200/);
+      assert.deepEqual(await page.evaluate(()=>window.shares.map(group=>group.length)),Array(10).fill(20));
       const files=await page.evaluate(()=>window.shares.flat());
       assert.equal(files.length,200);assert.equal(new Set(files.map(f=>f.name)).size,200);
       assert.equal(ids.length,200);
       files.forEach((file,i)=>{assert.equal(file.type,'image/jpeg');assert.deepEqual(file.bytes,[255,216,255,224,0,1,2,i]);});
+    });
+    await check('iPhone groups 20 large originals and resizes without losing its place',async page=>{
+      await mobileGallery(page,42,'iPhone','normal',16*1024*1024);
+      const sizes=page.locator('#phoneSize'), groups=page.locator('#phoneGroup');
+      assert.equal(await sizes.inputValue(),'20');
+      assert.deepEqual(await groups.locator('option').allTextContents(),['Photos 1–20','Photos 21–40','Photos 41–42']);
+      await groups.selectOption('1');
+      for (const n of [10,5,3,20]) {
+        await sizes.selectOption(String(n));
+        assert.equal(await page.locator('#phoneAction').textContent(),'Prepare photos 21–'+(20+n));
+      }
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    });
+    await check('desktop-mode iPad bounds the total size of extra large groups',async page=>{
+      await page.addInitScript(()=>{
+        Object.defineProperty(navigator,'platform',{value:'MacIntel'});
+        Object.defineProperty(navigator,'maxTouchPoints',{value:5});
+      });
+      await mobileGallery(page,25,'Macintosh','normal',20*1024*1024);
+      assert.equal(await page.locator('#phoneAction').textContent(),'Prepare photos 1–16');
+      await page.locator('#phoneSize').selectOption('5');
+      assert.equal(await page.locator('#phoneGroup option').count(),5);
+    });
+    await check('Android retains the shared byte limit for large originals',async page=>{
+      await mobileGallery(page,12,'Android','normal',16*1024*1024);
+      assert(await page.locator('#phoneSize').isHidden());
+      assert.equal(await page.locator('#phoneAction').textContent(),'Prepare photos 1–3');
+    });
+    await check('limited share menu uses the largest accepted set and resumes with the next photo',async page=>{
+      const ids=await mobileGallery(page,20,'iPhone','limited');
+      const action=page.locator('#phoneAction');
+      await action.click();
+      await action.filter({hasText:'14 photos'}).click();
+      await page.locator('#phoneConfirm').click();
+      assert.match(await page.locator('#phoneStatus').textContent(),/Photos 15–20 ready/);
+      assert.equal(ids.length,20);
+      await page.locator('#phoneSize').selectOption('5');
+      assert.equal(await action.textContent(),'Prepare photos 15–19');
+      assert.equal(await page.locator('#phoneProgress').evaluate(p=>p.value),14);
     });
     await check('mobile prepares decodable private JPEG and PNG originals without sending credentials to the share target',async page=>{
       const gallery=setup();gallery.create('client-real');

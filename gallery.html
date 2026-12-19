@@ -46,6 +46,8 @@
     #phoneSave .secondary { color: var(--text-main); border: 1px solid #b8ab99; background: white; }
     #phoneSave select { max-width: 100%; padding: 10px; background: white; font: inherit; font-size: 16px; color: inherit; border: 1px solid #b8ab99; }
     #phoneSave label { margin: 16px 0 4px; }
+    #phoneSettings { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 18px; }
+    #phoneSettings select { display: block; margin: 5px auto 0; min-height: 44px; }
     #phoneStatus { margin: 12px 0; overflow-wrap: anywhere; }
     #phoneStatus.error { color: #902223; }
     #phoneSave progress { width: 100%; accent-color: #796040; }
@@ -110,8 +112,19 @@
       <section id="phoneSave" hidden aria-labelledby="phoneTitle">
         <h2 id="phoneTitle">Save to Photos</h2>
         <p id="phoneHint"></p>
-        <label for="phoneGroup">Choose a group</label>
-        <select id="phoneGroup"></select>
+        <div id="phoneSettings">
+          <label id="phoneSizeLabel" for="phoneSize" hidden>Photos per group
+            <select id="phoneSize">
+              <option value="20">Up to 20</option>
+              <option value="10">Up to 10</option>
+              <option value="5">Up to 5</option>
+              <option value="3">Up to 3</option>
+            </select>
+          </label>
+          <label id="phoneGroupLabel" for="phoneGroup">Choose a group
+            <select id="phoneGroup"></select>
+          </label>
+        </div>
         <p id="phoneStatus" role="status" aria-live="polite" aria-atomic="true"></p>
         <progress id="phoneProgress" aria-label="Photos you’ve confirmed" hidden></progress>
         <img id="phoneFallback" alt="Original photo to save" hidden>
@@ -125,7 +138,7 @@
       <p>A ZIP saves the originals to Files or Downloads. Large galleries may come in parts.</p>
       <details id="phoneHelp" hidden>
         <summary>How do I save photos on my phone?</summary>
-        <p>On iPhone, open this link in Safari. Prepare a group, open the share menu and scroll down to Save Images. Check Photos before moving on.</p>
+        <p>On iPhone or iPad, open this link in Safari. Prepare up to 20 photos, open the share menu and scroll down to Save Images. Check Photos before moving on. For very large files or if Safari reloads, choose a smaller group before preparing.</p>
         <p>On Android, open the link in Chrome and choose a photos app in the share menu if available.</p>
         <p>If your browser only offers ZIP, open it in Files or Downloads and extract it. On iPhone, open the new folder, tap More (…), Select, Select All, then Share and Save Images. On Android, move the extracted photos to Pictures if they don’t appear in your gallery.</p>
       </details>
@@ -146,7 +159,7 @@
 
 <script src="vendor/zip-core-2.24.0.min.js"></script>
 <script src="gallery-download.js?v=original-files-2"></script>
-<script src="gallery-photos.js?v=2"></script>
+<script src="gallery-photos.js?v=3"></script>
 <script>
   // ⚠️ IMPORTANT: Replace this URL with the EXACT same URL used in your admin.html
   const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxGN_ZBZvWYh16bD8NF0vKJvmt7cGy_Ko8aSSJgr58K1RyxZQS4mv_Fd9D4DNbxyXx8/exec";

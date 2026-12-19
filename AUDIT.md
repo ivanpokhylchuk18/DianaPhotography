@@ -2,7 +2,7 @@
 
 ## Current results
 
-Local tests used simulated Google services and a simulated native share target. All 50 Node checks passed. All 45 browser checks passed in each of desktop Chrome and Playwright WebKit on Windows, including phone-sized layouts.
+Local tests used simulated Google services and a simulated native share target. All 50 Node checks passed. All 49 browser checks passed in each of desktop Chrome and Playwright WebKit on Windows, including phone-sized layouts.
 
 | Area | Results |
 | --- | --- |
@@ -19,7 +19,8 @@ Local tests used simulated Google services and a simulated native share target. 
 - The spreadsheet UI indicated owner-only sharing. New file sharing can still inherit parent permissions. Historical public links may continue to work outside the gallery until reviewed. No Drive permissions, passwords, online code, deployments, bookings or client data were changed.
 - The existing admin retrieval workflow still uses a readable password column and a legacy SHA-256 hash. Keep the spreadsheet private. A future reset-only workflow and managed identity service would allow retiring readable passwords. The current backend has no dedicated login throttling or comprehensive spam protection. Production quotas and host security headers need independent monitoring.
 - The linked script editor showed the expected original-file response. Only parts of the editor source were available for comparison. The deployed version was not compared line by line. Use [the release checklist](DEPLOYMENT.md) before merging or deploying. No real administrator login, private client requests, live emails or upload tests were performed.
-- Photos cannot be written silently by a website. The [Web Share standard](https://www.w3.org/TR/web-share/) requires user activation. The OS controls the available destinations. The site plans up to 20 images on iOS or 10 on Android, targeting 48 MiB per group, then checks compatibility with the actual files. Large individual files may require the single-photo or ZIP fallback. Test the native menu and final photo count on physical devices.
+- Photos cannot be written silently by a website. The [Web Share standard](https://www.w3.org/TR/web-share/) requires user activation. The OS controls available destinations. iPhone and iPad default to 20 originals with a 320 MiB target per group, with options for 10, 5 or 3. Android retains a 10-file, 48 MiB target. The site checks compatibility with the actual files. Large individual files may require the single-photo or ZIP fallback. Test the native menu and final photo count on physical devices.
+- A separate local check prepared 20 JPEGs totaling 302,247,103 bytes in a single group using 80 simulated range responses. All 20 files matched the originals byte for byte in Chrome and WebKit. A physical phone may have less memory than the test machine.
 
 ---
 

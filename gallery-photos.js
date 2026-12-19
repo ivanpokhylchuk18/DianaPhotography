@@ -23,18 +23,31 @@ const GalleryPhotos = (() => {
     const smaller = byId('phoneSmaller'), fallback = byId('phoneFallback'), progress = byId('phoneProgress');
     const zipButton = byId('downloadAllBtn');
     const android = /Android/i.test(navigator.userAgent);
+    const size = byId('phoneSize');
+    byId('phoneSizeLabel').hidden = android || images.length <= 3;
     const hint = android
       ? 'In the share menu, choose a photos app if available. Check that the images appear there before continuing.'
       : 'In the share menu, scroll down and tap Save Images, then check the Photos app.';
     byId('phoneTitle').textContent = android ? 'Save or share photos' : 'Save to Photos';
     byId('phoneHint').textContent = hint;
-    // Chromium limits sharing to 10 files and 50 MiB. Leave headroom and
-    // validate the actual File objects again before offering the share button.
-    const groups = GalleryDownload.planParts(images, 48 * 1024 * 1024, android ? 10 : 20);
+    // Android Chromium caps shares at 10 files / 50 MiB. On iOS allow room
+    // for 20 x 16 MiB originals, while bounding the total for larger exports.
+    const byteLimit = (android ? 48 : 320) * 1024 * 1024;
+    let groups;
     const range = ids => ids.length === 1 ? 'Photo ' + (ids[0] + 1)
       : 'Photos ' + (ids[0] + 1) + '–' + (ids[ids.length - 1] + 1);
-    groups.forEach((ids, i) => select.add(new Option(range(ids), String(i))));
-    select.hidden = panel.querySelector('label').hidden = groups.length === 1;
+    function planGroups(start) {
+      const maxCount = android ? 10 : Number(size.value);
+      // Keep the current photo at the start of the new group when resizing.
+      const before = GalleryDownload.planParts(images.slice(0, start), byteLimit, maxCount);
+      const after = GalleryDownload.planParts(images.slice(start), byteLimit, maxCount);
+      groups = before.concat(after.map(ids => ids.map(id => id + start)));
+      select.replaceChildren();
+      groups.forEach((ids, i) => select.add(new Option(range(ids), String(i))));
+      select.selectedIndex = before.length;
+      byId('phoneGroupLabel').hidden = groups.length === 1;
+    }
+    planGroups(0);
     panel.hidden = false;
     progress.max = images.length;
     const confirmed = new Set();
@@ -47,7 +60,7 @@ const GalleryPhotos = (() => {
       status.classList.toggle('error', error);
     }
     function lock(value) {
-      select.disabled = action.disabled = zipButton.disabled = smaller.disabled = confirm.disabled = value;
+      size.disabled = select.disabled = action.disabled = zipButton.disabled = smaller.disabled = confirm.disabled = value;
     }
     function release() {
       if (objectUrl) URL.revokeObjectURL(objectUrl);
@@ -71,7 +84,7 @@ const GalleryPhotos = (() => {
     function ready(limit) {
       release();
       batchSize = Math.min(limit, files.length);
-      while (batchSize > 1 && !canShare(files.slice(0, batchSize))) batchSize = Math.floor(batchSize / 2);
+      while (batchSize > 1 && !canShare(files.slice(0, batchSize))) batchSize--;
       action.classList.remove('secondary');
       action.hidden = confirm.hidden = true;
       smaller.hidden = batchSize <= 1;
@@ -137,6 +150,10 @@ const GalleryPhotos = (() => {
     smaller.onclick = () => ready(Math.floor(batchSize / 2));
     cancel.onclick = () => controller?.abort();
     select.onchange = reset;
+    size.onchange = () => {
+      planGroups(group()[offset]);
+      reset();
+    };
     confirm.onclick = () => {
       if (busy() || confirm.hidden) return;
       release();
